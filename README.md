@@ -6,16 +6,19 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 2 nearly complete: the server is a TCP echo server.** Stage 3 has started with an RAII wrapper for file descriptors.
+**Stage 2 nearly complete: the server is a TCP echo server.** Stage 3 is in progress: RAII ownership of sockets, and error handling with `std::expected` for the listener setup.
 
 The server:
 
 - resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address, all interfaces)
-- creates a socket, sets `SO_REUSEADDR` so it can restart immediately, binds it, and listens
+- creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens, and moves on to the next candidate if any step fails
+- reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients one at a time and logs each client's address
 - reads from the client in a loop and sends every byte back until the client disconnects
-- owns every socket through a `FileDescriptor` RAII class, so sockets are closed automatically on every path, including errors
+- owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `MSG_NOSIGNAL`, so a client that disconnects mid-send can't crash the server with `SIGPIPE`
+
+Setup functions return `std::expected` instead of `-1`: `call_getaddrinfo()` returns the address list or a `getaddrinfo` error code, and `try_candidate()` and `make_listener()` return an owned `FileDescriptor` or an `errno` value. Each kind of error is turned into a message where it is reported (`gai_strerror()` or `strerror()`).
 
 The client (from stage 1):
 
@@ -29,8 +32,8 @@ There is no HTTP, TLS or concurrency yet. Each of these is added in a later stag
 ### Current limitations
 
 - The server is iterative: it serves one client at a time. A second client can connect, but gets no echo until the first one disconnects.
-- `send_all()` does not yet resume correctly after a partial send.
-- Error messages do not yet include the reason reported by the system.
+- `send_all()` does not yet resume correctly after a partial send, and still uses `-1` return codes.
+- Errors while serving a client (`accept`, `recv`, `send`) do not yet include the reason reported by the system.
 
 ## Requirements
 
@@ -104,13 +107,16 @@ cpp-https-server/
   - [x] `SIGPIPE` handling (`MSG_NOSIGNAL`)
   - [x] Per-client errors end that client's connection instead of stopping the server
   - [ ] `send_all()` that resumes correctly after partial sends
-  - [ ] Error messages that include the reason (`strerror`, `gai_strerror`)
+  - [x] Setup error messages include the reason (`strerror`, `gai_strerror`)
+  - [ ] Per-client error messages include the reason
   - [ ] Client sends a message and reads the full echo
 - [ ] **3. C++ socket abstraction**
   - [x] `FileDescriptor`: move-only RAII ownership of file descriptors
+  - [x] `getaddrinfo()` result owned by `std::unique_ptr` with `freeaddrinfo` as the deleter
+  - [x] Setup code moved out of `main()` into `call_getaddrinfo()`, `try_candidate()` and `make_listener()`
+  - [x] `std::expected` error handling for the listener setup
+  - [ ] `std::expected` error handling for `send_all()` and the per-client I/O
   - [ ] Unit tests for `FileDescriptor`
-  - [ ] Error model based on `std::expected`
-  - [ ] Setup code moved out of `main()` into reusable functions
 - [ ] **4. HTTP/1.1 subset**: a pure, unit-tested and fuzzed request parser with size limits; valid responses
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
