@@ -23,9 +23,16 @@
 
 
 #include "FileDescriptor.h"
+
+#include <expected>
+#include <memory>
+#include <cerrno>
 namespace constants
 {
     constexpr std::size_t maxBufferSize=1024;
+    constexpr int reuse =1;//for setsockopt
+    constexpr int backlog=10;
+
 }
 
 int send_all(int fd,const char* buffer,std::size_t buffer_len,int flag)
@@ -68,70 +75,91 @@ void *get_in_addr(struct sockaddr *sa)
     return &(((struct sockaddr_in6*)sa)->sin6_addr);
 }
 
+//Error handling for the getaddrinfo function 
+
+std::expected<addrinfo*,int> call_getaddrinfo(const char* node,const char* service, const struct addrinfo* hints)
+{
+    struct addrinfo* res=nullptr;
+    int rv;
+    if((rv=getaddrinfo(node,service,hints,&res))!=0)
+    {
+        return std::unexpected(rv);
+    }
+    return res;
+}
+
+//socket fucntion calls with error handling as well 
+std::expected<FileDescriptor,int> try_candidate(const addrinfo* p)
+{
+    int raw=socket(p->ai_family,p->ai_socktype,p->ai_protocol);
+    if(raw==-1)
+    {
+        return std::unexpected(errno);
+    }
+    FileDescriptor fd{raw};
+    if(setsockopt(fd.get(),SOL_SOCKET,SO_REUSEADDR,&constants::reuse,sizeof(constants::reuse))==-1)
+    {
+        return std::unexpected(errno);
+    }
+    if(bind(fd.get(),p->ai_addr,p->ai_addrlen)==-1)
+    {
+        return std::unexpected(errno);
+    }
+    return fd;
+}
+std::expected<FileDescriptor,int> make_listener(addrinfo* list)
+{
+    addrinfo* p;
+    int last_error=0;
+    for(p=list;p!=nullptr;p=p->ai_next)
+    {
+        auto result=try_candidate(p);
+        if(!result)
+        {
+            last_error=result.error();
+            continue;
+        }
+        if (listen(result->get(), constants::backlog) == -1) {
+            last_error = errno;
+            continue;
+        }
+        return result;
+    }
+    return std::unexpected(last_error);
+}
 int main()
 {
-    FileDescriptor sockfd;//listening socket
-
-    const int reuse=1;//for setsockopt
-
     char buf[constants::maxBufferSize];//Clients incoming data 
 
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
 
-    struct addrinfo hints,*servinfo,*p;
+    struct addrinfo hints{};
    
     struct sockaddr_storage their_addr;
     socklen_t addr_size;
 
-    int rv;
-    memset(&hints,0,sizeof(hints));//Fill the struct with empty values
-
-    hints.ai_family=AF_UNSPEC;//IPv4;
+    hints.ai_family=AF_UNSPEC;//IPv4 or IPv6;
     hints.ai_socktype=SOCK_STREAM;//use stream socket
     hints.ai_flags=AI_PASSIVE;//use this laptops ip or wildcard 0.0.0.0/8080
 
-    if((rv=getaddrinfo(NULL,"8080",&hints,&servinfo))!=0)//use port 8080
+    auto res=call_getaddrinfo(NULL,"8080",&hints);
+    if(!res)
     {
-        std::cerr<<"Error during DNS lookup\n";
+        std::cerr<<"Error during DNS lookup: "<<gai_strerror(res.error())<<"\n";
         return 1;
     }
 
-    for(p=servinfo;p!=nullptr;p=p->ai_next)
-    {
-        if((sockfd=FileDescriptor{socket(p->ai_family,p->ai_socktype,p->ai_protocol)}).get()==-1)
-        {
-            std::cerr<<"Could not create Socket\n";
-            continue;
-        }
-        if(setsockopt(sockfd.get(),SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof(reuse))<0)
-        {
-            std::cerr<<"setsockopt(SO_REUSEADDR) Failed\n";
-            continue;
-        }
-        if(bind(sockfd.get(),p->ai_addr,p->ai_addrlen)==-1)                                  
-        {
-            std::cerr<<"Could not Bind to fd\n";
-            continue;
-        }    
-        else
-        {
-            std::cout<<"Socket Created and binded to fd : "<<sockfd.get()<<"\n";
-            break;
-        }                                   
-    }
+    std::unique_ptr<addrinfo,decltype(&freeaddrinfo)>servinfo(*res,&freeaddrinfo);
 
+    auto listener=make_listener(servinfo.get());
+
+    if(!listener)
+    {
+        std::cerr << "Could not create listening socket: " << std::strerror(listener.error()) << "\n";
+        return 1;
+    }
+    FileDescriptor sockfd=std::move(*listener);
     
-    freeaddrinfo(servinfo);//free the linked list
-    if(p==nullptr)
-    {
-        std::cout<<"Server failed to bind\n";
-        return 1;
-    }
-    if(listen(sockfd.get(),5)==-1)
-    {
-        std::cout<<"Could not Listen\n";
-        return 1;
-    }
     while(1)
     {
         addr_size=sizeof(their_addr);
@@ -172,3 +200,4 @@ int main()
     }
     return 0;
 }
+ 
