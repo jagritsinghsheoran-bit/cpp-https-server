@@ -32,8 +32,20 @@ namespace constants
     constexpr std::size_t maxBufferSize=1024;
     constexpr int reuse =1;//for setsockopt
     constexpr int backlog=10;
+    constexpr std::size_t maxRequestSize=8192;
 
 }
+enum Kind
+{
+    Closed,
+    TooLarge,
+    RecvFailed,
+};
+struct ReadError
+{
+    Kind kind;
+    int err=0;
+};
 
 [[nodiscard]] std::expected<void,int> send_all(int fd,const char* buffer,std::size_t len)
 {
@@ -122,10 +134,87 @@ void *get_in_addr(struct sockaddr *sa)
     }
     return std::unexpected(last_error);
 }
+
+std::string http_response(int status, std::string_view reason, std::string_view body)
+{
+    std::string response = "HTTP/1.1 " + std::to_string(status) + " ";
+    response += reason;
+    response += "\r\n"
+                "Content-Type: text/html\r\n"
+                "Content-Length: " + std::to_string(body.size()) + "\r\n"
+                "Connection: close\r\n"
+                "\r\n";
+    response += body;
+    return response;
+}
+std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
+{
+    std::string request;
+
+    char buf[constants::maxBufferSize];//Clients incoming data
+
+    while(!request.contains("\r\n\r\n"))
+    {
+        auto n=recv_some(new_fd.get(),buf,constants::maxBufferSize);
+        if(!n)
+        {
+            ReadError err;
+            err.err=n.error();
+            err.kind=RecvFailed;
+            return std::unexpected(err);
+        }
+        if(*n==0)
+        {
+            ReadError err;
+            err.kind=Closed;
+            return std::unexpected(err);
+        }
+        request.append(buf, *n);
+        if(request.size()>constants::maxRequestSize)
+        {
+            ReadError err;
+            err.kind=TooLarge;
+            return std::unexpected(err);
+        }
+    }
+    return request;
+}
+void handle_client(const FileDescriptor& new_fd)
+{
+    auto req=read_request(new_fd);
+    if(!req)
+    {
+        switch(req.error().kind)
+        {
+            case Closed:
+                return;
+            case TooLarge:
+            {
+                std::string response=http_response(431,"Request Header Fields Too Large","<h1>Error 431 Too large</h1>");
+                if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+                {
+                    std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+                    return;
+                }
+                return;
+            }
+            case RecvFailed:
+                std::cerr<<"Recv: "<<std::strerror(req.error().err)<<"\n";
+                return;
+            default:
+                return;
+        }
+    }
+    std::cout<<*req<<"\n";
+    std::string response=http_response(200,"OK","<h1>hello from server</h1>");
+    if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+    {
+        std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+        return;
+    }
+}
 int main()
 {
-    char buf[constants::maxBufferSize];//Clients incoming data 
-
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
 
     struct addrinfo hints{};
@@ -155,7 +244,7 @@ int main()
     }
     FileDescriptor sockfd=std::move(*listener);
     
-    while(1)
+    while(true)
     {
         addr_size=sizeof(their_addr);
         int raw = accept(sockfd.get(), (struct sockaddr *)&their_addr, &addr_size);
@@ -172,24 +261,7 @@ int main()
         inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
         std::cout<<"Server got connection from : "<<s<<"\n";
 
-        while(1)
-        {
-            auto n=recv_some(new_fd.get(),buf,constants::maxBufferSize);
-            if(!n)
-            {
-                std::cerr<<"Recieve: "<<std::strerror(n.error())<<"\n";
-                break;
-            }
-            if(*n==0)
-            {
-                break;//client closed connection
-            }
-            if(auto r=send_all(new_fd.get(),buf,*n);!r)
-            {
-                std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
-                break;
-            }
-        }
+        handle_client(new_fd);
         
         std::cout<<"Client Closed Connection ! \n";
     }
