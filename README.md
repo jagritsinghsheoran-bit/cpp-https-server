@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**The TCP foundation is complete: the server is a robust TCP echo server.** Next is stage 4, the application layer: HTTP/1.1.
+**Stage 4 in progress: the server speaks HTTP/1.1.** It reads complete requests and answers with valid HTTP responses that a browser can display. It does not parse requests yet: every valid request gets the same page.
 
 The server:
 
@@ -14,10 +14,12 @@ The server:
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
-- reads from the client with `recv_some()` and sends every byte back with `send_all()`, which keeps sending after a partial `send()` until all bytes are out
-- ends a client's connection cleanly when the client disconnects, or when a read or send fails, logging the reason (for example `send: Broken pipe`) and then waiting for the next client
+- reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
+- rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
+- replies with `200 OK` and a small HTML page, built by `http_response()`, which writes the status line, `Content-Type`, a computed `Content-Length` and `Connection: close`
+- closes the connection after each response
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
-- sends with `MSG_NOSIGNAL`, so a client that disconnects mid-send can't crash the server with `SIGPIPE`
+- sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
 ### Error handling
 
@@ -29,24 +31,28 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `try_candidate()`, `make_listener()` | owned `FileDescriptor` | `errno`, printed with `strerror()` |
 | `send_all()` | nothing (all bytes sent) | `errno` |
 | `recv_some()` | bytes received (`0` = client closed) | `errno` |
+| `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, or `RecvFailed` with its `errno` |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program, and errors on one client's connection end only that connection.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, and `RecvFailed` is logged.
 
 ### The client
 
-`src/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It does not send anything, so it is not used to test the echo server; testing uses `nc`, and later `curl` and a browser.
+`src/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It is kept for reference; testing uses `curl`, a browser and `nc`.
 
 ### Current limitations
 
-- The server is iterative: it serves one client at a time. A second client can connect, but gets no reply until the first one disconnects.
+- Requests are not parsed yet: every valid request gets the same page, whatever its method or path.
+- One request per connection (`Connection: close`); keep-alive comes after concurrency.
+- The server is iterative: it serves one client at a time.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
+- A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
 
 ## Requirements
 
-- Linux
+- Linux (the code uses the POSIX socket API plus Linux-specific `MSG_NOSIGNAL`)
 - A C++23 compiler (developed with Clang)
 - CMake 3.20 or newer
-- `nc` (OpenBSD netcat) for testing: `sudo pacman -S openbsd-netcat` on Arch-based systems
+- `curl` and `nc` (OpenBSD netcat) for testing: `sudo pacman -S curl openbsd-netcat` on Arch-based systems
 
 ## Build
 
@@ -78,27 +84,30 @@ Start the server in one terminal:
 ./build/server
 ```
 
-Then connect from a second terminal and type a few lines. Each line comes back:
+Then open **`http://localhost:8080`** in a browser. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
+
+To see the exact request and response, use `curl`:
 
 ```sh
-nc localhost 8080
+curl -v http://localhost:8080
 ```
 
-Quit `nc` with `Ctrl+C`. The server logs the client's address when it connects and a message when it disconnects.
+Lines starting with `>` are the request curl sent; lines starting with `<` are the server's status line and headers.
 
-For a one-shot test that exits on its own:
+### Testing request reading
+
+Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`):
 
 ```sh
-echo "hello" | nc -N localhost 8080
+# complete request in one piece → 200
+printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080
+
+# request split into two pieces, one second apart → still 200
+(printf 'GET / HT'; sleep 1; printf 'TP/1.1\r\nHost: x\r\n\r\n') | nc -N localhost 8080
+
+# headers that never end → stops at 8 KiB with 431
+head -c 20000 /dev/zero | tr '\0' 'a' | nc -N localhost 8080
 ```
-
-To put the server under continuous load:
-
-```sh
-yes | nc localhost 8080 > /dev/null
-```
-
-Watch it with `top -p $(pgrep -x server)`. While idle, the server should be in state `S` (sleeping) at 0% CPU.
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
 
@@ -111,7 +120,7 @@ cpp-https-server/
 ├── include/
 │   └── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 └── src/
-    ├── server.cpp            # TCP echo server
+    ├── server.cpp            # HTTP server
     ├── client.cpp            # stage 1 TCP client
     └── FileDescriptor.cpp
 ```
@@ -120,20 +129,15 @@ cpp-https-server/
 
 - [x] **0. Tooling**: AddressSanitizer and UndefinedBehaviorSanitizer in Debug builds
 - [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
-- [x] **2. Robust I/O**
-  - [x] Echo server: `recv` loop that handles data, disconnect (`0`) and errors (`-1`)
-  - [x] `SO_REUSEADDR` for immediate restarts
-  - [x] `SIGPIPE` handling (`MSG_NOSIGNAL`)
-  - [x] `send_all()` that resumes correctly after partial sends
-  - [x] Errors on one client's connection end only that connection, logged with their reason
+- [x] **2. Robust I/O**: echo server, `SO_REUSEADDR`, `MSG_NOSIGNAL`, `send_all()` for partial sends, per-client error handling
 - [x] **3. C++ resource and error handling**
   - [x] `FileDescriptor`: move-only RAII ownership of file descriptors
   - [x] `getaddrinfo()` result owned by `std::unique_ptr` with `freeaddrinfo` as the deleter
   - [x] Setup code moved out of `main()` into `call_getaddrinfo()`, `try_candidate()` and `make_listener()`
   - [x] `std::expected` error handling for setup and for per-client I/O
 - [ ] **4. HTTP/1.1 subset**
-  - [ ] Reply to every connection with a fixed, valid HTTP response, viewable in a browser
-  - [ ] Read a complete request: receive until the blank line that ends the headers, with a size limit
+  - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
+  - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
   - [ ] Parse the request line and headers into a `Request` struct, as a pure function with no sockets
   - [ ] Unit tests for the parser (CTest)
   - [ ] Error responses: `400 Bad Request`, `404 Not Found`, `405 Method Not Allowed`
@@ -142,9 +146,9 @@ cpp-https-server/
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; optionally an `epoll` event loop, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
-- [ ] **9. Hardening and final results**: parser fuzzing, CI, final benchmarks compared with nginx, write-up
+- [ ] **9. Hardening and final results**: parser fuzzing, graceful close of rejected requests, CI, final benchmarks compared with nginx, write-up
 
-Stretch goals: IPv6 support, `io_uring`, a reverse proxy, WebSockets.
+Stretch goals: IPv6 support, `io_uring`, a reverse proxy, WebSockets, macOS support.
 
 ## References
 
