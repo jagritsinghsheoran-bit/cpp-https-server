@@ -6,34 +6,40 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 2 nearly complete: the server is a TCP echo server.** Stage 3 is in progress: RAII ownership of sockets, and error handling with `std::expected` for the listener setup.
+**The TCP foundation is complete: the server is a robust TCP echo server.** Next is stage 4, the application layer: HTTP/1.1.
 
 The server:
 
-- resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address, all interfaces)
+- resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address)
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
-- accepts clients one at a time and logs each client's address
-- reads from the client in a loop and sends every byte back until the client disconnects
+- accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
+- reads from the client with `recv_some()` and sends every byte back with `send_all()`, which keeps sending after a partial `send()` until all bytes are out
+- ends a client's connection cleanly when the client disconnects, or when a read or send fails, logging the reason (for example `send: Broken pipe`) and then waiting for the next client
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `MSG_NOSIGNAL`, so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
-Setup functions return `std::expected` instead of `-1`: `call_getaddrinfo()` returns the address list or a `getaddrinfo` error code, and `try_candidate()` and `make_listener()` return an owned `FileDescriptor` or an `errno` value. Each kind of error is turned into a message where it is reported (`gai_strerror()` or `strerror()`).
+### Error handling
 
-The client (from stage 1):
+Functions that can fail return `std::expected` instead of `-1`:
 
-- resolves `localhost` with `getaddrinfo()` and tries each address until `connect()` succeeds
-- waits for data with `recv()` and prints it
+| Function | Success value | Error value |
+|---|---|---|
+| `call_getaddrinfo()` | address list (`addrinfo*`) | `getaddrinfo` code, printed with `gai_strerror()` |
+| `try_candidate()`, `make_listener()` | owned `FileDescriptor` | `errno`, printed with `strerror()` |
+| `send_all()` | nothing (all bytes sent) | `errno` |
+| `recv_some()` | bytes received (`0` = client closed) | `errno` |
 
-The client does not send anything yet, so use `nc` to test the echo server. Updating the client to send a message and read the echo is the last part of stage 2.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program, and errors on one client's connection end only that connection.
 
-There is no HTTP, TLS or concurrency yet. Each of these is added in a later stage (see the roadmap).
+### The client
+
+`src/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It does not send anything, so it is not used to test the echo server; testing uses `nc`, and later `curl` and a browser.
 
 ### Current limitations
 
-- The server is iterative: it serves one client at a time. A second client can connect, but gets no echo until the first one disconnects.
-- `send_all()` does not yet resume correctly after a partial send, and still uses `-1` return codes.
-- Errors while serving a client (`accept`, `recv`, `send`) do not yet include the reason reported by the system.
+- The server is iterative: it serves one client at a time. A second client can connect, but gets no reply until the first one disconnects.
+- The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
 
 ## Requirements
 
@@ -53,7 +59,16 @@ cmake --build build      # after every change
 
 This produces two programs: `build/server` and `build/client`.
 
-The configure step also writes `build/compile_commands.json`, which clangd (for example the VS Code clangd extension) uses to find the headers in `include/`.
+The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
+
+For a fast build without sanitizers, for example for benchmarks, use a separate folder:
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
+```
+
+The configure step also writes `compile_commands.json`, which clangd (for example the VS Code clangd extension) uses to find the headers in `include/`.
 
 ## Run
 
@@ -77,6 +92,14 @@ For a one-shot test that exits on its own:
 echo "hello" | nc -N localhost 8080
 ```
 
+To put the server under continuous load:
+
+```sh
+yes | nc localhost 8080 > /dev/null
+```
+
+Watch it with `top -p $(pgrep -x server)`. While idle, the server should be in state `S` (sleeping) at 0% CPU.
+
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
 
 ## Project structure
@@ -87,44 +110,41 @@ cpp-https-server/
 ├── README.md
 ├── include/
 │   └── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
-├── src/
-│   ├── server.cpp            # TCP echo server
-│   ├── client.cpp            # TCP stream client
-│   └── FileDescriptor.cpp
-├── tests/                    # automated tests (planned)
-└── docs/                     # notes and design documentation
+└── src/
+    ├── server.cpp            # TCP echo server
+    ├── client.cpp            # stage 1 TCP client
+    └── FileDescriptor.cpp
 ```
 
 ## Roadmap
 
-- [ ] **0. Tooling**: sanitizers in a Debug build, `strace` and `tcpdump` for debugging, a smoke-test script
+- [x] **0. Tooling**: AddressSanitizer and UndefinedBehaviorSanitizer in Debug builds
 - [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
-  - [x] Minimal stream server
-  - [x] Minimal stream client
-- [ ] **2. Robust I/O**
+- [x] **2. Robust I/O**
   - [x] Echo server: `recv` loop that handles data, disconnect (`0`) and errors (`-1`)
   - [x] `SO_REUSEADDR` for immediate restarts
   - [x] `SIGPIPE` handling (`MSG_NOSIGNAL`)
-  - [x] Per-client errors end that client's connection instead of stopping the server
-  - [ ] `send_all()` that resumes correctly after partial sends
-  - [x] Setup error messages include the reason (`strerror`, `gai_strerror`)
-  - [ ] Per-client error messages include the reason
-  - [ ] Client sends a message and reads the full echo
-- [ ] **3. C++ socket abstraction**
+  - [x] `send_all()` that resumes correctly after partial sends
+  - [x] Errors on one client's connection end only that connection, logged with their reason
+- [x] **3. C++ resource and error handling**
   - [x] `FileDescriptor`: move-only RAII ownership of file descriptors
   - [x] `getaddrinfo()` result owned by `std::unique_ptr` with `freeaddrinfo` as the deleter
   - [x] Setup code moved out of `main()` into `call_getaddrinfo()`, `try_candidate()` and `make_listener()`
-  - [x] `std::expected` error handling for the listener setup
-  - [ ] `std::expected` error handling for `send_all()` and the per-client I/O
-  - [ ] Unit tests for `FileDescriptor`
-- [ ] **4. HTTP/1.1 subset**: a pure, unit-tested and fuzzed request parser with size limits; valid responses
+  - [x] `std::expected` error handling for setup and for per-client I/O
+- [ ] **4. HTTP/1.1 subset**
+  - [ ] Reply to every connection with a fixed, valid HTTP response, viewable in a browser
+  - [ ] Read a complete request: receive until the blank line that ends the headers, with a size limit
+  - [ ] Parse the request line and headers into a `Request` struct, as a pure function with no sockets
+  - [ ] Unit tests for the parser (CTest)
+  - [ ] Error responses: `400 Bad Request`, `404 Not Found`, `405 Method Not Allowed`
+  - [ ] Socket code moved into a library shared by the server and the tests
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; optionally an `epoll` event loop, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
-- [ ] **9. Hardening and final results**: CI, security checks, final benchmarks compared with nginx, write-up
+- [ ] **9. Hardening and final results**: parser fuzzing, CI, final benchmarks compared with nginx, write-up
 
-Stretch goals: `io_uring`, a reverse proxy, WebSockets.
+Stretch goals: IPv6 support, `io_uring`, a reverse proxy, WebSockets.
 
 ## References
 
