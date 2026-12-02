@@ -8,11 +8,11 @@ class FileDescriptor
     private:
         int m_fd=-1;
     public:
-        FileDescriptor ()noexcept=default;//empty fd=-1
-        explicit FileDescriptor(int fd)noexcept;//takes ownership
+        FileDescriptor ()noexcept=default;
+        explicit FileDescriptor(int fd)noexcept;
 
-        ~FileDescriptor();//close() if possible
-
+        ~FileDescriptor();
+        
         FileDescriptor(const FileDescriptor&)=delete;//no copying cant have 2 sockets 
         FileDescriptor& operator=(const FileDescriptor&)=delete;//no copying again
 

@@ -35,33 +35,28 @@ namespace constants
 
 }
 
-int send_all(int fd,const char* buffer,std::size_t buffer_len,int flag)
+[[nodiscard]] std::expected<void,int> send_all(int fd,const char* buffer,std::size_t len)
 {
-    std::size_t len=0;
-    while(len<buffer_len)
+    std::size_t sent=0;
+    while(sent<len)
     {
-        int placeHolder=0;
-        if((placeHolder=send(fd,buffer,buffer_len-len,flag))==-1)
+        ssize_t n=send(fd,buffer+sent, len-sent,MSG_NOSIGNAL);
+        if(n==-1)
         {
-            std::cerr<<"Error while Sending\n";
-            return -1;
+            return std::unexpected(errno);
         }
-        else
-        {
-            len+=placeHolder;
-            std::cout<<"Completed : "<<len<<" bytes \n";
-        }   
+        sent+=static_cast<std::size_t>(n);
     }
-    if(len>=buffer_len)
+    return {};
+}
+[[nodiscard]] std::expected<std::size_t,int> recv_some(int fd,char* buf,std::size_t len)
+{
+    ssize_t n=recv(fd,buf,len,0);
+    if(n==-1)
     {
-        std::cout<<"Send completed : "<<buffer_len<<" bytes.\n";
-        return 0;
+        return std::unexpected(errno);
     }
-    else
-    {
-        std::cout<<"Could not send err\n";
-        return -1;
-    }
+    return static_cast<std::size_t>(n);
 }
 
 
@@ -77,7 +72,7 @@ void *get_in_addr(struct sockaddr *sa)
 
 //Error handling for the getaddrinfo function 
 
-std::expected<addrinfo*,int> call_getaddrinfo(const char* node,const char* service, const struct addrinfo* hints)
+[[nodiscard]] std::expected<addrinfo*,int> call_getaddrinfo(const char* node,const char* service, const struct addrinfo* hints)
 {
     struct addrinfo* res=nullptr;
     int rv;
@@ -89,7 +84,7 @@ std::expected<addrinfo*,int> call_getaddrinfo(const char* node,const char* servi
 }
 
 //socket fucntion calls with error handling as well 
-std::expected<FileDescriptor,int> try_candidate(const addrinfo* p)
+[[nodiscard]] std::expected<FileDescriptor,int> try_candidate(const addrinfo* p)
 {
     int raw=socket(p->ai_family,p->ai_socktype,p->ai_protocol);
     if(raw==-1)
@@ -107,7 +102,7 @@ std::expected<FileDescriptor,int> try_candidate(const addrinfo* p)
     }
     return fd;
 }
-std::expected<FileDescriptor,int> make_listener(addrinfo* list)
+[[nodiscard]] std::expected<FileDescriptor,int> make_listener(addrinfo* list)
 {
     addrinfo* p;
     int last_error=0;
@@ -163,41 +158,42 @@ int main()
     while(1)
     {
         addr_size=sizeof(their_addr);
-        FileDescriptor new_fd;//connection socket for communication
-        new_fd=FileDescriptor{accept(sockfd.get(),(struct sockaddr *)&their_addr,&addr_size)};
-        if(new_fd.get()==-1)
+        int raw = accept(sockfd.get(), (struct sockaddr *)&their_addr, &addr_size);
+
+        if (raw == -1)
         {
-            std::cout<<"Error while accepting\n";
-            continue;
+        int err = errno;                                   
+        std::cerr << "accept: " << std::strerror(err) << "\n";
+        continue;
         }
-        else
+        FileDescriptor new_fd{raw};                            
+        
+        
+        inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
+        std::cout<<"Server got connection from : "<<s<<"\n";
+
+        while(1)
         {
-            inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
-            std::cout<<"Server got connection from : "<<s<<"\n";
-            while(1)
+            auto n=recv_some(new_fd.get(),buf,constants::maxBufferSize);
+            if(!n)
             {
-                int n=recv(new_fd.get(),buf,constants::maxBufferSize,0);
-                if(n>0)
-                {
-                    if(send_all(new_fd.get(),buf,n,MSG_NOSIGNAL)==-1)
-                    {
-                        std::cerr<<"Error while sending messege from server !!\n";
-                        break;
-                    }   
-                }
-                else if(n==0)
-                {
-                    break;
-                }
-                else
-                {
-                    std::cerr<<"Error While recieveing !\n";
-                    break;
-                }
+                std::cerr<<"Recieve: "<<std::strerror(n.error())<<"\n";
+                break;
             }
-             std::cout<<"Client Closed Connection ! \n";
+            if(*n==0)
+            {
+                break;//client closed connection
+            }
+            if(auto r=send_all(new_fd.get(),buf,*n);!r)
+            {
+                std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+                break;
+            }
         }
+        
+        std::cout<<"Client Closed Connection ! \n";
     }
+    
     return 0;
 }
- 
+

@@ -1,11 +1,10 @@
 #include "FileDescriptor.h"
 #include <utility>//std::exchange
-#include <iostream>
+
 
 FileDescriptor::FileDescriptor(int fd)noexcept
     :m_fd{fd}
 {
-    std::cout<<"File Descriptor Created.\n";
 }
 void FileDescriptor::reset(int fd)noexcept
 {
