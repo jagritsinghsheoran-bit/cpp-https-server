@@ -239,3 +239,51 @@ std::expected<Request,RequestParseError> parse_request_line(std::string_view req
 
     return request;
 }
+
+std::expected<Request,RequestParseError> parse_request(std::string_view raw)
+{
+    std::size_t line_end = raw.find("\r\n");
+    if (line_end == std::string_view::npos)
+    {
+        return std::unexpected(RequestParseError::BadRequestLine);
+    }
+        
+
+    auto line = parse_request_line(raw.substr(0, line_end));
+    if (!line)
+    {
+        return std::unexpected(line.error());
+    }
+
+    return line;         
+}
+
+Status status_for(RequestParseError e)
+{
+    switch(e)
+    {
+        case RequestParseError::BadRequestLine:
+        {
+            return{400,"Bad Request"};
+        }
+        case RequestParseError::BadTarget:
+        {
+            return{400,"Bad Request"};
+        }
+        case RequestParseError::BadVersion:
+        {
+            return{400,"Bad Request"};
+        }
+        case RequestParseError::UnknownMethod:
+        {
+            return{501,"Not Implemented"};
+        }
+        case RequestParseError::UnsupportedVersion:
+        {
+            return{505,"HTTP Version Not Supported"};
+        }
+
+    }
+    return {500,"Internal Server Error"};
+
+}

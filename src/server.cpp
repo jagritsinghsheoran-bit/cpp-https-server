@@ -27,13 +27,14 @@
 #include <expected>
 #include <memory>
 #include <cerrno>
+
+#include "http.h"
 namespace constants
 {
     constexpr std::size_t maxBufferSize=1024;
     constexpr int reuse =1;//for setsockopt
     constexpr int backlog=10;
     constexpr std::size_t maxRequestSize=8192;
-
 }
 enum Kind
 {
@@ -181,10 +182,10 @@ std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
 }
 void handle_client(const FileDescriptor& new_fd)
 {
-    auto req=read_request(new_fd);
-    if(!req)
+    auto raw=read_request(new_fd);
+    if(!raw)
     {
-        switch(req.error().kind)
+        switch(raw.error().kind)
         {
             case Closed:
                 return;
@@ -199,13 +200,26 @@ void handle_client(const FileDescriptor& new_fd)
                 return;
             }
             case RecvFailed:
-                std::cerr<<"Recv: "<<std::strerror(req.error().err)<<"\n";
+                std::cerr<<"Recv: "<<std::strerror(raw.error().err)<<"\n";
                 return;
             default:
                 return;
         }
     }
-    std::cout<<*req<<"\n";
+
+    auto req=parse_request(*raw);
+    if(!req)
+    {
+        Status s=status_for(req.error());
+        std::string response=http_response(s.code,s.reason,"<h1>Error</h1>");
+        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        {
+            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            return;
+        }
+        return;  
+    }
+
     std::string response=http_response(200,"OK","<h1>hello from server</h1>");
     if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
     {
