@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 4 in progress: the server speaks HTTP/1.1.** It reads complete requests and answers with valid HTTP responses that a browser can display. It does not parse requests yet: every valid request gets the same page.
+**Stage 4 in progress: the server speaks HTTP/1.1.** It reads complete requests and answers with valid HTTP responses that a browser can display. A request-line parser now exists as a separate library; connecting it to the server is the next step, so for now every valid request still gets the same page.
 
 The server:
 
@@ -21,6 +21,22 @@ The server:
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
+### The HTTP parser
+
+`include/http.h` and `src/http.cpp` form the `http` library: HTTP parsing with no socket code, so it can be used by the server and tested on its own.
+
+`parse_request_line()` checks a request line of the form `METHOD SP target SP version` (RFC 9112 section 3), working on `std::string_view` so nothing is copied until the line is known to be valid. It returns a `Request` or a `RequestParseError`:
+
+| Error | When | Status it will map to |
+|---|---|---|
+| `BadRequestLine` | not exactly two single spaces, or an empty part | `400 Bad Request` |
+| `BadTarget` | target doesn't start with `/` | `400 Bad Request` |
+| `BadVersion` | version not recognised | `400 Bad Request` |
+| `UnknownMethod` | method isn't one of the ten standard methods (names are case-sensitive, so `get` is unknown) | `501 Not Implemented` |
+| `UnsupportedVersion` | `HTTP/2.0` or `HTTP/3.0` | `505 HTTP Version Not Supported` |
+
+All ten standard methods are recognised (`GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `TRACE`, `CONNECT`, `QUERY`); the server will implement only `GET` and `HEAD`, the two that RFC 9110 requires. `HTTP/1.0` and `HTTP/1.1` are accepted, and `HTTP/1.2` to `HTTP/1.9` are treated as `HTTP/1.1`.
+
 ### Error handling
 
 Functions that can fail return `std::expected` instead of `-1`:
@@ -32,6 +48,7 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `send_all()` | nothing (all bytes sent) | `errno` |
 | `recv_some()` | bytes received (`0` = client closed) | `errno` |
 | `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, or `RecvFailed` with its `errno` |
+| `parse_request_line()` | `Request` (method, target, version) | `RequestParseError` (see above) |
 
 Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, and `RecvFailed` is logged.
 
@@ -41,7 +58,8 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ### Current limitations
 
-- Requests are not parsed yet: every valid request gets the same page, whatever its method or path.
+- The request-line parser is not yet used by the server: every valid request gets the same page, whatever its method or path.
+- Header lines are not parsed yet.
 - One request per connection (`Connection: close`); keep-alive comes after concurrency.
 - The server is iterative: it serves one client at a time.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
@@ -63,9 +81,9 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This produces two programs: `build/server` and `build/client`.
+This builds the `http` library and two programs, `build/server` and `build/client`. The server links the `http` library.
 
-The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
+The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the library and both programs. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
 
 For a fast build without sanitizers, for example for benchmarks, use a separate folder:
 
@@ -118,11 +136,13 @@ cpp-https-server/
 ├── CMakeLists.txt
 ├── README.md
 ├── include/
-│   └── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
+│   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
+│   └── http.h                # Request, methods, versions, parse errors
 └── src/
     ├── server.cpp            # HTTP server
     ├── client.cpp            # stage 1 TCP client
-    └── FileDescriptor.cpp
+    ├── FileDescriptor.cpp
+    └── http.cpp              # request-line parser (the http library)
 ```
 
 ## Roadmap
@@ -130,18 +150,16 @@ cpp-https-server/
 - [x] **0. Tooling**: AddressSanitizer and UndefinedBehaviorSanitizer in Debug builds
 - [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
 - [x] **2. Robust I/O**: echo server, `SO_REUSEADDR`, `MSG_NOSIGNAL`, `send_all()` for partial sends, per-client error handling
-- [x] **3. C++ resource and error handling**
-  - [x] `FileDescriptor`: move-only RAII ownership of file descriptors
-  - [x] `getaddrinfo()` result owned by `std::unique_ptr` with `freeaddrinfo` as the deleter
-  - [x] Setup code moved out of `main()` into `call_getaddrinfo()`, `try_candidate()` and `make_listener()`
-  - [x] `std::expected` error handling for setup and for per-client I/O
+- [x] **3. C++ resource and error handling**: `FileDescriptor` RAII class, `std::unique_ptr` for the `getaddrinfo()` result, setup moved out of `main()`, `std::expected` error handling
 - [ ] **4. HTTP/1.1 subset**
   - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
   - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
-  - [ ] Parse the request line and headers into a `Request` struct, as a pure function with no sockets
+  - [x] Parse the request line into a `Request`, in a separate `http` library with no socket code
+  - [ ] Use the parser in the server: `400`, `501` and `505` for invalid requests
+  - [ ] Parse header lines; require exactly one `Host`
+  - [ ] `404 Not Found` for unknown targets, `405 Method Not Allowed` for methods other than `GET`/`HEAD`
   - [ ] Unit tests for the parser (CTest)
-  - [ ] Error responses: `400 Bad Request`, `404 Not Found`, `405 Method Not Allowed`
-  - [ ] Socket code moved into a library shared by the server and the tests
+  - [ ] Socket code moved out of `server.cpp`
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; optionally an `epoll` event loop, benchmarked against it
