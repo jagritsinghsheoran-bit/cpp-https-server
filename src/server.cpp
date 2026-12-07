@@ -237,7 +237,7 @@ void handle_client(const FileDescriptor& new_fd)
     }
     if (req->request_target != "/") 
     {
-        std::string response = http_response(404, "Not Found", "<h1>404 Not Found</h1>");
+        std::string response = http_response(404, "Not Found", "<h1>404 Not Found</h1>",(*req).method!=RequestMethod::Head);
         if (auto r = send_all(new_fd.get(), response.data(), response.size()); !r)
             std::cerr << "Send: " << std::strerror(r.error()) << "\n";
         return;
