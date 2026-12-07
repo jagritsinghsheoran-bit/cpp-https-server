@@ -115,39 +115,6 @@ void *get_in_addr(struct sockaddr *sa)
     }
     return fd;
 }
-[[nodiscard]] std::expected<FileDescriptor,int> make_listener(addrinfo* list)
-{
-    addrinfo* p;
-    int last_error=0;
-    for(p=list;p!=nullptr;p=p->ai_next)
-    {
-        auto result=try_candidate(p);
-        if(!result)
-        {
-            last_error=result.error();
-            continue;
-        }
-        if (listen(result->get(), constants::backlog) == -1) {
-            last_error = errno;
-            continue;
-        }
-        return result;
-    }
-    return std::unexpected(last_error);
-}
-
-std::string http_response(int status, std::string_view reason, std::string_view body)
-{
-    std::string response = "HTTP/1.1 " + std::to_string(status) + " ";
-    response += reason;
-    response += "\r\n"
-                "Content-Type: text/html\r\n"
-                "Content-Length: " + std::to_string(body.size()) + "\r\n"
-                "Connection: close\r\n"
-                "\r\n";
-    response += body;
-    return response;
-}
 std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
 {
     std::string request;
@@ -180,6 +147,43 @@ std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
     }
     return request;
 }
+[[nodiscard]] std::expected<FileDescriptor,int> make_listener(addrinfo* list)
+{
+    addrinfo* p;
+    int last_error=0;
+    for(p=list;p!=nullptr;p=p->ai_next)
+    {
+        auto result=try_candidate(p);
+        if(!result)
+        {
+            last_error=result.error();
+            continue;
+        }
+        if (listen(result->get(), constants::backlog) == -1) {
+            last_error = errno;
+            continue;
+        }
+        return result;
+    }
+    return std::unexpected(last_error);
+}
+
+std::string http_response(int status, std::string_view reason, std::string_view body,bool include_body=true)
+{
+    std::string response = "HTTP/1.1 " + std::to_string(status) + " ";
+    response += reason;
+    response += "\r\n"
+                "Content-Type: text/html\r\n"
+                "Content-Length: " + std::to_string(body.size()) + "\r\n"
+                "Connection: close\r\n"
+                "\r\n";
+    if(include_body)
+    {
+        response += body;
+    }
+    return response;
+}
+
 void handle_client(const FileDescriptor& new_fd)
 {
     auto raw=read_request(new_fd);
@@ -219,8 +223,27 @@ void handle_client(const FileDescriptor& new_fd)
         }
         return;  
     }
+    //check if the method is supported->
+    if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
+    {
+        Status s{501,"Not Implemented"};
+        std::string response=http_response(s.code,s.reason,"<h1>Error</h1>");
+        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        {
+            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            return;
+        }
+        return;
+    }
+    if (req->request_target != "/") 
+    {
+        std::string response = http_response(404, "Not Found", "<h1>404 Not Found</h1>");
+        if (auto r = send_all(new_fd.get(), response.data(), response.size()); !r)
+            std::cerr << "Send: " << std::strerror(r.error()) << "\n";
+        return;
+    }
 
-    std::string response=http_response(200,"OK","<h1>hello from server</h1>");
+    std::string response=http_response(200,"OK","<h1>hello from server</h1>",(*req).method!=RequestMethod::Head);
     if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
     {
         std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
