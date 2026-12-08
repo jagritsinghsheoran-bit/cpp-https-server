@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 4 in progress: the server speaks HTTP/1.1.** It reads complete requests and answers with valid HTTP responses that a browser can display. A request-line parser now exists as a separate library; connecting it to the server is the next step, so for now every valid request still gets the same page.
+**Stage 4 nearly complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported. Unit tests for the parser are the next step.
 
 The server:
 
@@ -16,26 +16,66 @@ The server:
 - accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
 - reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
-- replies with `200 OK` and a small HTML page, built by `http_response()`, which writes the status line, `Content-Type`, a computed `Content-Length` and `Connection: close`
-- closes the connection after each response
+- parses the request with the `http` library and answers invalid requests with the matching status code
+- serves one page at `/`; `GET` gets the page, `HEAD` gets the same headers without the body
+- builds responses with `http_response()`, which writes the status line, `Content-Type`, a computed `Content-Length` and `Connection: close`, and closes the connection after each response
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
-### The HTTP parser
+## Supported HTTP subset
 
-`include/http.h` and `src/http.cpp` form the `http` library: HTTP parsing with no socket code, so it can be used by the server and tested on its own.
+The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110), [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)), suited to a static file server.
 
-`parse_request_line()` checks a request line of the form `METHOD SP target SP version` (RFC 9112 section 3), working on `std::string_view` so nothing is copied until the line is known to be valid. It returns a `Request` or a `RequestParseError`:
+| Feature | Supported |
+|---|---|
+| Methods | `GET`, `HEAD` (the two that RFC 9110 requires). The other standard methods are recognised and answered with `501` |
+| Versions | `HTTP/1.1` and `HTTP/1.0`; `HTTP/1.2` to `HTTP/1.9` are treated as `HTTP/1.1` |
+| Request target | Origin form only (must start with `/`) |
+| Headers | Parsed and validated; names are case-insensitive |
+| `Host` | Exactly one required in HTTP/1.1 requests; optional in HTTP/1.0 |
+| Request bodies | Not read (`GET` and `HEAD` have none) |
+| Connections | One request per connection (`Connection: close`) |
+| Header size | Up to 8 KiB |
 
-| Error | When | Status it will map to |
-|---|---|---|
-| `BadRequestLine` | not exactly two single spaces, or an empty part | `400 Bad Request` |
-| `BadTarget` | target doesn't start with `/` | `400 Bad Request` |
-| `BadVersion` | version not recognised | `400 Bad Request` |
-| `UnknownMethod` | method isn't one of the ten standard methods (names are case-sensitive, so `get` is unknown) | `501 Not Implemented` |
-| `UnsupportedVersion` | `HTTP/2.0` or `HTTP/3.0` | `505 HTTP Version Not Supported` |
+### Request validation
 
-All ten standard methods are recognised (`GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `TRACE`, `CONNECT`, `QUERY`); the server will implement only `GET` and `HEAD`, the two that RFC 9110 requires. `HTTP/1.0` and `HTTP/1.1` are accepted, and `HTTP/1.2` to `HTTP/1.9` are treated as `HTTP/1.1`.
+`parse_request()` checks, in order:
+
+1. **Request line**: exactly `METHOD SP target SP version` (RFC 9112 section 3), with single spaces and no empty parts.
+2. **Method**: one of the ten standard methods, matched case-sensitively (`get` is not `GET`).
+3. **Target**: starts with `/`.
+4. **Version**: a recognised HTTP version.
+5. **Each header line** (RFC 9112 section 5): contains a colon; no whitespace at the start of the line or between the name and the colon; no stray `\r` or `\n`. The value is trimmed of spaces and tabs at both ends only, and the name is stored in lowercase.
+6. **`Host`**: exactly one in an HTTP/1.1 request (RFC 9112 section 3.2).
+
+### Status codes
+
+| Status | When |
+|---|---|
+| `200 OK` | `GET` or `HEAD` for `/` |
+| `400 Bad Request` | Malformed request line, target or version; malformed header; missing or duplicate `Host` |
+| `404 Not Found` | Any target other than `/` |
+| `431 Request Header Fields Too Large` | Headers larger than 8 KiB |
+| `501 Not Implemented` | Any method other than `GET` and `HEAD`, including unknown ones |
+| `505 HTTP Version Not Supported` | `HTTP/2.0` or `HTTP/3.0` |
+
+`HEAD` requests get the same status line and headers as `GET`, including the same `Content-Length`, but no body.
+
+## Code structure
+
+### The `http` library
+
+`include/http.h` and `src/http.cpp` hold all HTTP parsing, with no socket code, so the parser can be used by the server and tested on its own.
+
+| Function | Job |
+|---|---|
+| `parse_request(raw)` | Entry point: splits off the request line and the header block, then checks `Host` |
+| `parse_request_line(line)` | Validates the request line and returns method, target and version |
+| `parse_request_headers(block)` | Splits the header block into lines |
+| `parse_request_header(line)` | Validates one header line and returns its lowercase name and trimmed value |
+| `status_for(error)` | Maps a parse error to its status code and reason phrase |
+
+Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
 
 ### Error handling
 
@@ -48,9 +88,9 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `send_all()` | nothing (all bytes sent) | `errno` |
 | `recv_some()` | bytes received (`0` = client closed) | `errno` |
 | `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, or `RecvFailed` with its `errno` |
-| `parse_request_line()` | `Request` (method, target, version) | `RequestParseError` (see above) |
+| `parse_request()` and its helpers | `Request` (method, target, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, and `RecvFailed` is logged.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, parse errors get their status code, and `RecvFailed` is logged.
 
 ### The client
 
@@ -58,11 +98,11 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ### Current limitations
 
-- The request-line parser is not yet used by the server: every valid request gets the same page, whatever its method or path.
-- Header lines are not parsed yet.
+- Only one page, at `/`; serving files from a folder comes in stage 5.
 - One request per connection (`Connection: close`); keep-alive comes after concurrency.
 - The server is iterative: it serves one client at a time.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
+- Header names are checked for whitespace but not against the full set of characters RFC 9110 allows in a field name.
 - A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
 
 ## Requirements
@@ -107,24 +147,41 @@ Then open **`http://localhost:8080`** in a browser. Include the port, and type `
 To see the exact request and response, use `curl`:
 
 ```sh
-curl -v http://localhost:8080
+curl -v http://localhost:8080        # GET
+curl -I http://localhost:8080        # HEAD: headers only
 ```
 
 Lines starting with `>` are the request curl sent; lines starting with `<` are the server's status line and headers.
 
-### Testing request reading
+### Testing by hand
 
-Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`):
+Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`; `| head -1` prints just the status line):
 
 ```sh
-# complete request in one piece → 200
-printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080
+# valid requests → 200
+printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
+printf 'GET / HTTP/1.1\r\nhOsT: x\r\n\r\n'             | nc -N localhost 8080 | head -1
+printf 'GET / HTTP/1.0\r\n\r\n'                        | nc -N localhost 8080 | head -1
 
-# request split into two pieces, one second apart → still 200
-(printf 'GET / HT'; sleep 1; printf 'TP/1.1\r\nHost: x\r\n\r\n') | nc -N localhost 8080
+# request line → 501, 400, 505
+printf 'get / HTTP/1.1\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
+printf 'GET  / HTTP/1.1\r\nHost: x\r\n\r\n'            | nc -N localhost 8080 | head -1
+printf 'GET / HTTP/2.0\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
 
-# headers that never end → stops at 8 KiB with 431
-head -c 20000 /dev/zero | tr '\0' 'a' | nc -N localhost 8080
+# headers → 400
+printf 'GET / HTTP/1.1\r\n\r\n'                        | nc -N localhost 8080 | head -1
+printf 'GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n'  | nc -N localhost 8080 | head -1
+printf 'GET / HTTP/1.1\r\nHost : x\r\n\r\n'            | nc -N localhost 8080 | head -1
+
+# targets and methods → 404, 501
+printf 'GET /nope HTTP/1.1\r\nHost: x\r\n\r\n'         | nc -N localhost 8080 | head -1
+printf 'DELETE / HTTP/1.1\r\nHost: x\r\n\r\n'          | nc -N localhost 8080 | head -1
+
+# request split into two pieces → still 200
+(printf 'GET / HT'; sleep 1; printf 'TP/1.1\r\nHost: x\r\n\r\n') | nc -N localhost 8080 | head -1
+
+# headers that never end → 431 at 8 KiB
+head -c 20000 /dev/zero | tr '\0' 'a' | nc -N localhost 8080 | head -1
 ```
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
@@ -137,12 +194,12 @@ cpp-https-server/
 ├── README.md
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
-│   └── http.h                # Request, methods, versions, parse errors
+│   └── http.h                # Request, Header, methods, versions, parse errors
 └── src/
     ├── server.cpp            # HTTP server
     ├── client.cpp            # stage 1 TCP client
     ├── FileDescriptor.cpp
-    └── http.cpp              # request-line parser (the http library)
+    └── http.cpp              # request parser (the http library)
 ```
 
 ## Roadmap
@@ -154,19 +211,19 @@ cpp-https-server/
 - [ ] **4. HTTP/1.1 subset**
   - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
   - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
-  - [x] Parse the request line into a `Request`, in a separate `http` library with no socket code
-  - [ ] Use the parser in the server: `400`, `501` and `505` for invalid requests
-  - [ ] Parse header lines; require exactly one `Host`
-  - [ ] `404 Not Found` for unknown targets, `405 Method Not Allowed` for methods other than `GET`/`HEAD`
+  - [x] Parse the request line, in a separate `http` library with no socket code
+  - [x] Use the parser in the server: `400`, `501` and `505` for invalid requests
+  - [x] `404 Not Found` for unknown targets; `HEAD` without a body
+  - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
   - [ ] Unit tests for the parser (CTest)
   - [ ] Socket code moved out of `server.cpp`
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
-- [ ] **7. Concurrency**: a thread pool, benchmarked; optionally an `epoll` event loop, benchmarked against it
+- [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
 - [ ] **9. Hardening and final results**: parser fuzzing, graceful close of rejected requests, CI, final benchmarks compared with nginx, write-up
 
-Stretch goals: IPv6 support, `io_uring`, a reverse proxy, WebSockets, macOS support.
+Stretch goals: IPv6 support, a `/status` page, `io_uring`, a reverse proxy, WebSockets, macOS support.
 
 ## References
 
