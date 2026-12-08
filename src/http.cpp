@@ -150,6 +150,9 @@ std::string version_to_string(HttpVersion version)
     }
 }
 
+
+//parse request line 
+
 std::expected<Request,RequestParseError> parse_request_line(std::string_view req_line)
 {
     Request request;
@@ -240,28 +243,159 @@ std::expected<Request,RequestParseError> parse_request_line(std::string_view req
     return request;
 }
 
+//parse the headers 
+std::expected<Header,RequestParseError> parse_request_header(std::string_view line)
+{
+    //parse the header line 
+    //rules: 
+    //must contain a name followed by a : (must contain (:) )
+    //remember to store the name in lowecase and return a Header object{name,value}
+    //line cant start with a space or a tab 
+    //no space btw the name and the : 
+    //empty values are allowed 
+
+    /*
+    The official syntax for an HTTP header line is:
+    field-name ":" OWS field-value OWS
+    OWS=optional whitespace
+    */
+    std::string name;
+    std::string value;
+
+    constexpr char colon =':';
+
+    if (line.find_first_of("\r\n") != std::string_view::npos)
+    {
+        return std::unexpected(RequestParseError::BadHeader);
+    }
+        
+    std::size_t colon_pos = line.find(colon);
+
+    if (colon_pos == std::string_view::npos)
+        return std::unexpected(RequestParseError::BadHeader);
+
+    if(line.starts_with(' ')||line.starts_with('\t'))
+    {
+        return std::unexpected(RequestParseError::BadHeader);
+    }
+
+    std::size_t header_start=0;
+    std::size_t colon_start=line.find(colon);
+
+    name=line.substr(header_start,colon_start-header_start);
+    if(name.empty())
+    {
+        return std::unexpected(RequestParseError::BadHeader);
+    }
+    if(name.find_first_of(" \t") != std::string::npos)
+    {
+        return std::unexpected(RequestParseError::BadHeader);
+    }
+    for(auto& c : name)
+    {
+        c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+
+    std::size_t value_start=line.find_first_not_of(" \t",colon_pos+1);
+    std::size_t value_end=line.find_last_not_of(" \t");
+
+    if(value_start!=std::string::npos&&value_start<=value_end)
+    {
+        value=line.substr(value_start,value_end-value_start+1);
+    }
+
+    return Header{std::move(name),std::move(value)};
+}
+std::expected<std::vector<Header>,RequestParseError> parse_request_headers(std::string_view block)
+{
+    std::vector<Header>headers{};
+
+    std::string_view delimitor="\r\n";
+    std::size_t start=0;
+    std::size_t end =block.find(delimitor);
+    while(end!=std::string_view::npos)
+    {
+        std::string_view line=block.substr(start,end-start);
+        auto header_line=parse_request_header(line);
+        if(!header_line)
+        {
+            return std::unexpected(header_line.error());
+        }
+        headers.push_back(std::move(*header_line));
+        start=end+delimitor.length();
+        end = block.find(delimitor, start);
+    }
+
+    return headers;
+    
+}
 std::expected<Request,RequestParseError> parse_request(std::string_view raw)
 {
+    //parsing the request line
     std::size_t line_end = raw.find("\r\n");
     if (line_end == std::string_view::npos)
     {
         return std::unexpected(RequestParseError::BadRequestLine);
     }
-        
-
-    auto line = parse_request_line(raw.substr(0, line_end));
-    if (!line)
+    
+    auto request = parse_request_line(raw.substr(0, line_end));
+    if (!request)
     {
-        return std::unexpected(line.error());
+        return std::unexpected(request.error());
     }
 
-    return line;         
+
+
+    //parsing the request headers 
+    std::size_t start=line_end+2;
+    std::size_t header_end=raw.find("\r\n\r\n");
+
+    if(header_end==std::string_view::npos)
+    {
+        return std::unexpected(RequestParseError::BadHeader);
+    }    
+
+    std::string_view header_block=raw.substr(start,header_end+2-start);
+    auto check_headers=parse_request_headers(header_block);
+    if(!check_headers)
+    {
+        return std::unexpected(check_headers.error());
+    }
+    //add the request header to the full request
+    request->headers=std::move(*check_headers);
+
+    //server must respond with 400 bad request if : 
+    //1. there is no host header 
+    //2. there is more than one Host header
+
+    if(request->http_ver==string_to_version("HTTP/1.1"))
+    {
+        std::size_t host_count=0;
+        for(const auto& val :request->headers)
+        {
+            if(val.name=="host")
+            {
+                host_count++;
+            }
+        }
+        if(host_count==0)
+        {
+            return std::unexpected(RequestParseError::MissingHost);
+        }
+        else if(host_count>1)
+        {
+            return std::unexpected(RequestParseError::DuplicateHost);
+        }
+    }
+    
+    return request;
 }
 
 Status status_for(RequestParseError e)
 {
     switch(e)
     {
+        //request errors
         case RequestParseError::BadRequestLine:
         {
             return{400,"Bad Request"};
@@ -274,6 +408,20 @@ Status status_for(RequestParseError e)
         {
             return{400,"Bad Request"};
         }
+        case RequestParseError::BadHeader:
+        {
+            return {400,"Bad Request"};
+        }
+        case RequestParseError::MissingHost:
+        {
+            return {400,"Bad Request"};
+        }
+        case RequestParseError::DuplicateHost:
+        {
+            return {400,"Bad Request"};
+        }
+
+        //server errors
         case RequestParseError::UnknownMethod:
         {
             return{501,"Not Implemented"};
@@ -282,7 +430,6 @@ Status status_for(RequestParseError e)
         {
             return{505,"HTTP Version Not Supported"};
         }
-
     }
     return {500,"Internal Server Error"};
 
