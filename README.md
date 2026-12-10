@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 4 nearly complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported, and the parser has unit tests.
+**Stage 4 complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported, and the parser has unit tests.
 
 The server:
 
@@ -62,6 +62,28 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 `HEAD` requests get the same status line and headers as `GET`, including the same `Content-Length`, but no body.
 
 ## Code structure
+
+The code is split into two libraries and the server program:
+
+```
+server.cpp   main(), handle_client(), responses     ← what the server does
+   ├── net   sockets: listening, sending, receiving   ← how bytes move
+   └── http  request parsing                          ← what the bytes mean
+```
+
+`server.cpp` only accepts connections, asks `net` for the request bytes, asks `http` to parse them, and decides the response.
+
+### The `net` library
+
+`include/net.h`, `src/net.cpp` and the `FileDescriptor` class hold all socket code.
+
+| Function | Job |
+|---|---|
+| `call_getaddrinfo()` | Resolves the bind address |
+| `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
+| `read_request()` | Receives until the end of the headers, with the 8 KiB limit |
+| `recv_some()`, `send_all()` | One `recv()`; a `send()` loop that handles partial sends |
+| `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
 
 ### The `http` library
 
@@ -121,7 +143,7 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `http` library, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server and the tests link the `http` library.
+This builds the `net` and `http` libraries, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server links both libraries; the tests link `http`.
 
 ### Tests
 
@@ -202,12 +224,14 @@ cpp-https-server/
 ├── README.md
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
+│   ├── net.h                 # socket functions, ReadError
 │   └── http.h                # Request, Header, methods, versions, parse errors
 ├── src/
-│   ├── server.cpp            # HTTP server
-│   ├── client.cpp            # stage 1 TCP client
-│   ├── FileDescriptor.cpp
-│   └── http.cpp              # request parser (the http library)
+│   ├── server.cpp            # HTTP server: main(), handle_client(), responses
+│   ├── net.cpp               # socket code (net library)
+│   ├── FileDescriptor.cpp    # (net library)
+│   ├── http.cpp              # request parser (http library)
+│   └── client.cpp            # stage 1 TCP client
 └── tests/
     └── http_test.cpp         # parser unit tests, run with ctest
 ```
@@ -218,7 +242,7 @@ cpp-https-server/
 - [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
 - [x] **2. Robust I/O**: echo server, `SO_REUSEADDR`, `MSG_NOSIGNAL`, `send_all()` for partial sends, per-client error handling
 - [x] **3. C++ resource and error handling**: `FileDescriptor` RAII class, `std::unique_ptr` for the `getaddrinfo()` result, setup moved out of `main()`, `std::expected` error handling
-- [ ] **4. HTTP/1.1 subset**
+- [x] **4. HTTP/1.1 subset**
   - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
   - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
   - [x] Parse the request line, in a separate `http` library with no socket code
@@ -226,7 +250,7 @@ cpp-https-server/
   - [x] `404 Not Found` for unknown targets; `HEAD` without a body
   - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
   - [x] Unit tests for the parser (CTest)
-  - [ ] Socket code moved out of `server.cpp`
+  - [x] Socket code moved out of `server.cpp` into a `net` library
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
