@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 4 nearly complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported. Unit tests for the parser are the next step.
+**Stage 4 nearly complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported, and the parser has unit tests.
 
 The server:
 
@@ -121,7 +121,15 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `http` library and two programs, `build/server` and `build/client`. The server links the `http` library.
+This builds the `http` library, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server and the tests link the `http` library.
+
+### Tests
+
+```sh
+cmake --build build && ctest --test-dir build --output-on-failure
+```
+
+`tests/http_test.cpp` checks the parser directly, without sockets: valid and invalid request lines, single header lines (trimming, lowercase names, whitespace rules), and the `Host` rules. Every rule in [Request validation](#request-validation) has at least one test case. The tests are built with the same warnings and sanitizers as the server, so a parser that reads out of bounds on an odd input fails the test run.
 
 The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the library and both programs. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
 
@@ -195,11 +203,13 @@ cpp-https-server/
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 │   └── http.h                # Request, Header, methods, versions, parse errors
-└── src/
-    ├── server.cpp            # HTTP server
-    ├── client.cpp            # stage 1 TCP client
-    ├── FileDescriptor.cpp
-    └── http.cpp              # request parser (the http library)
+├── src/
+│   ├── server.cpp            # HTTP server
+│   ├── client.cpp            # stage 1 TCP client
+│   ├── FileDescriptor.cpp
+│   └── http.cpp              # request parser (the http library)
+└── tests/
+    └── http_test.cpp         # parser unit tests, run with ctest
 ```
 
 ## Roadmap
@@ -215,7 +225,7 @@ cpp-https-server/
   - [x] Use the parser in the server: `400`, `501` and `505` for invalid requests
   - [x] `404 Not Found` for unknown targets; `HEAD` without a body
   - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
-  - [ ] Unit tests for the parser (CTest)
+  - [x] Unit tests for the parser (CTest)
   - [ ] Socket code moved out of `server.cpp`
 - [ ] **5. Static file serving**: path-traversal protection and timeouts
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
