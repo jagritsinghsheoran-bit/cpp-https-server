@@ -4,6 +4,7 @@
 #include <expected>
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include <algorithm>
 enum class RequestMethod
 {
@@ -41,7 +42,7 @@ enum class RequestParseError
 {
     //request-line errors
     BadRequestLine,//bad syntax or \r\n bad no of spaces    400
-    BadTarget,//target part of the request line doesnt start with 400
+    BadTarget,//target part of the request line doesnt start with / as well as percent decoding     400
     BadVersion,//unrecognized http version,bad syntax   400
     UnknownMethod,//anthing outside of the RequestMethod enum   501 
     UnsupportedVersion,//unsuported http version     505
@@ -65,6 +66,15 @@ struct Request
     std::string request_target;
     HttpVersion http_ver;
     std::vector<Header>headers;
+    std::string path;
+};
+
+struct Response
+{
+    int status_code=200;
+    std::string reason="OK";
+    std::vector<Header>headers;
+    std::string body="Hello From Server";
 };
 struct Status
 {
@@ -82,12 +92,13 @@ std::expected<Request,RequestParseError> parse_request_line(std::string_view req
 std::expected<std::vector<Header>,RequestParseError> parse_request_headers(std::string_view block);//parse the whole header block will return a vector with all of the headers
 std::expected<Header,RequestParseError> parse_request_header(std::string_view line);//parse a single header
 
-
+std::expected<std::string,RequestParseError> decode_target(std::string_view raw_target);//check the request targets / percent deecoding 
 std::expected<Request,RequestParseError> parse_request(std::string_view raw);//called once parses whole request
 
 Status status_for(RequestParseError e);
 
+std::string build_response(const Response& response,bool include_body=true);
 
 
-
-
+Response error_response(int code, std::string_view reason);   // or take a Status
+//returns a Response object to every possible error 

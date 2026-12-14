@@ -13,22 +13,9 @@
 
 #include "net.h"
 
+#include "file_service.h"
 
-std::string http_response(int status, std::string_view reason, std::string_view body,bool include_body=true)
-{
-    std::string response = "HTTP/1.1 " + std::to_string(status) + " ";
-    response += reason;
-    response += "\r\n"
-                "Content-Type: text/html\r\n"
-                "Content-Length: " + std::to_string(body.size()) + "\r\n"
-                "Connection: close\r\n"
-                "\r\n";
-    if(include_body)
-    {
-        response += body;
-    }
-    return response;
-}
+
 
 void handle_client(const FileDescriptor& new_fd)
 {
@@ -41,7 +28,7 @@ void handle_client(const FileDescriptor& new_fd)
                 return;
             case TooLarge:
             {
-                std::string response=http_response(431,"Request Header Fields Too Large","<h1>Error 431 Too large</h1>");
+                std::string response=build_response(error_response(431, "Request Header Fields Too Large"));
                 if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
                 {
                     std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
@@ -61,7 +48,7 @@ void handle_client(const FileDescriptor& new_fd)
     if(!req)
     {
         Status s=status_for(req.error());
-        std::string response=http_response(s.code,s.reason,"<h1>Error</h1>");
+        std::string response=build_response(error_response(s.code,s.reason));
         if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
         {
             std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
@@ -73,7 +60,7 @@ void handle_client(const FileDescriptor& new_fd)
     if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
     {
         Status s{501,"Not Implemented"};
-        std::string response=http_response(s.code,s.reason,"<h1>Error</h1>");
+        std::string response=build_response(error_response(s.code,s.reason));
         if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
         {
             std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
@@ -83,13 +70,14 @@ void handle_client(const FileDescriptor& new_fd)
     }
     if (req->request_target != "/") 
     {
-        std::string response = http_response(404, "Not Found", "<h1>404 Not Found</h1>",(*req).method!=RequestMethod::Head);
+        std::string response = build_response(error_response(404, "Not Found"));
         if (auto r = send_all(new_fd.get(), response.data(), response.size()); !r)
             std::cerr << "Send: " << std::strerror(r.error()) << "\n";
         return;
     }
-
-    std::string response=http_response(200,"OK","<h1>hello from server</h1>",(*req).method!=RequestMethod::Head);
+    //All checks passed for now : 
+    Response temp{};
+    std::string response=build_response(temp);
     if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
     {
         std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";

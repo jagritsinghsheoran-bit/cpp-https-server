@@ -1,4 +1,21 @@
 #include "http.h"
+#include <unordered_map>
+namespace
+{
+   
+     const std::unordered_map<char, int> hexMap = 
+    {
+    {'0', 0}, {'1', 1}, {'2', 2}, {'3', 3},
+    {'4', 4}, {'5', 5}, {'6', 6}, {'7', 7},
+    {'8', 8}, {'9', 9},
+
+    {'a', 10}, {'b', 11}, {'c', 12},
+    {'d', 13}, {'e', 14}, {'f', 15},
+
+    {'A', 10}, {'B', 11}, {'C', 12},
+    {'D', 13}, {'E', 14}, {'F', 15}    };
+
+}
 std::optional<RequestMethod> string_to_method(std::string_view str_method)
 {
     if(str_method=="GET")
@@ -329,6 +346,65 @@ std::expected<std::vector<Header>,RequestParseError> parse_request_headers(std::
     return headers;
     
 }
+std::expected<std::string,RequestParseError> decode_target(std::string_view raw_target)
+{
+    std::string path;//final path,returned on sucess
+
+    //rules : 
+    //1. must not contain #
+    //2. cut string after '?' keep everything before it 
+    //3. % must be followed by two hexadecimal digits 
+    //4. valid %XX is replaced by a single byte with that value 
+    //5. upper and lower-case hex digits mean the same 
+    //6. decoded null byte %00 is an error 
+    //7. + is not treated as a space 
+    
+    if(raw_target.find('#')!=std::string_view::npos)//contains #
+    {
+        return std::unexpected(RequestParseError::BadTarget);
+    }
+
+    std::string_view new_target;
+    std::size_t new_end=raw_target.find('?');
+    if(new_end!=std::string_view::npos)
+    {
+        return std::unexpected(RequestParseError::BadTarget);
+    }
+    new_target=raw_target.substr(0,new_end);
+
+
+    std::string final_path;
+    //loop through the new string and append to final_path
+    for(std::size_t i=0;i<new_target.size();++i)
+    {
+        if(new_target[i]=='%')
+        {
+            if(hexMap.find(new_target[i+1])!=hexMap.end()&&hexMap.find(new_target[i+2])!=hexMap.end())
+            {
+                int value=hexMap.at(new_target[i+1])*16+hexMap.at(new_target[i+2]);
+                if(value==0)
+                {
+                    return std::unexpected(RequestParseError::BadTarget);
+                }
+                char c =static_cast<char>(value);
+                final_path+=c;
+                i+=2;
+            }
+            else
+            {
+                return std::unexpected(RequestParseError::BadTarget);
+            }
+        }
+        else
+        {
+            final_path+=new_target[i];
+        }
+        
+    }
+
+    return final_path;
+    
+}
 std::expected<Request,RequestParseError> parse_request(std::string_view raw)
 {
     //parsing the request line
@@ -343,7 +419,15 @@ std::expected<Request,RequestParseError> parse_request(std::string_view raw)
     {
         return std::unexpected(request.error());
     }
+    
+    //getting the path from the request_target
 
+    auto req_targ=decode_target(request->request_target);
+    if(!req_targ)
+    {
+        return std::unexpected(req_targ.error());
+    }
+    request->path=std::move(*req_targ);
 
 
     //parsing the request headers 
@@ -387,6 +471,9 @@ std::expected<Request,RequestParseError> parse_request(std::string_view raw)
             return std::unexpected(RequestParseError::DuplicateHost);
         }
     }
+
+    //request passed all syntax checks now check the path
+
     
     return request;
 }
@@ -420,7 +507,6 @@ Status status_for(RequestParseError e)
         {
             return {400,"Bad Request"};
         }
-
         //server errors
         case RequestParseError::UnknownMethod:
         {
@@ -432,5 +518,41 @@ Status status_for(RequestParseError e)
         }
     }
     return {500,"Internal Server Error"};
+}
 
+std::string build_response(const Response& r,bool include_body)
+{
+    std::string response="HTTP/1.1 "+std::to_string(r.status_code)+" ";
+    response+=r.reason;
+    response+="\r\n";
+    for(const auto& val:r.headers)
+    {
+        response+=val.name;
+        response+=": ";
+        response+=val.value;
+        response+="\r\n";
+    }
+    //default headers
+    response += "Content-Length: " + std::to_string(r.body.size()) + "\r\n";
+    response += "Connection: close\r\n";
+    response += "\r\n";
+    if(include_body)
+    {
+        response+=r.body;
+    }
+    return response;
+}
+
+Response error_response(int code, std::string_view reason)
+{
+    Response r;
+    r.status_code = code;
+    r.reason = std::string(reason);
+    r.headers = {
+        {"Content-Type", "text/html; charset=utf-8"},
+        {"Cache-Control", "no-store"},
+    };
+    r.body = "<h1>" + std::to_string(code) + " " + std::string(reason) + "</h1>";
+    return r;
+    
 }
