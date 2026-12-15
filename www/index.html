@@ -8,5 +8,28 @@
 <body>
   <img src="/img/logo.png" alt="logo" width="64" height="64">
   <h1>hello from server</h1>
+
+  <h2>Pages</h2>
+  <nav>
+    <a class="btn" href="/about.html">About</a>
+    <a class="btn" href="/docs/">Directory index</a>
+    <a class="btn" href="/hello%20world.html">Encoded URL (%20)</a>
+  </nav>
+
+  <h2>File types</h2>
+  <nav>
+    <a class="btn" href="/img/logo.png">PNG</a>
+    <a class="btn" href="/files/notes.txt">Text</a>
+    <a class="btn" href="/files/data.json">JSON</a>
+    <a class="btn" href="/files/sample.bin">Unknown type (downloads)</a>
+  </nav>
+
+  <h2>Errors</h2>
+  <nav>
+    <a class="btn err" href="/%00">400 Null byte</a>
+    <a class="btn err" href="/..%2fsrc/server.cpp">403 Path traversal</a>
+    <a class="btn err" href="/missing.html">404 Missing page</a>
+    <form method="post" action="/"><button class="btn err">501 POST</button></form>
+  </nav>
 </body>
 </html>

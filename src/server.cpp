@@ -16,9 +16,22 @@
 #include "file_service.h"
 
 
-
+Response file_error_response(FileError e)
+{
+    switch(e)
+    {
+        case FileError::Forbidden:
+            return error_response(403,"Forbidden");
+        case FileError::NotFound:
+            return error_response(404,"Not Found");
+        case FileError::ReadFailed:
+            return error_response(500,"Internal Server Error");
+    }
+    return error_response(500, "Internal Server Error");
+}
 void handle_client(const FileDescriptor& new_fd)
 {
+    const std::filesystem::path root = "www";
     auto raw=read_request(new_fd);
     if(!raw)
     {
@@ -68,16 +81,34 @@ void handle_client(const FileDescriptor& new_fd)
         }
         return;
     }
-    if (req->request_target != "/") 
+    auto resolved_path=resolve_path(root,req->path);
+    if(!resolved_path)
     {
-        std::string response = build_response(error_response(404, "Not Found"));
-        if (auto r = send_all(new_fd.get(), response.data(), response.size()); !r)
-            std::cerr << "Send: " << std::strerror(r.error()) << "\n";
+        std::string response=build_response(file_error_response(resolved_path.error()));
+        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        {
+            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            return;
+        }
         return;
     }
+    auto file_body=read_file(*resolved_path);
+    if(!file_body)
+    {
+        std::string response=build_response(file_error_response(file_body.error()));
+        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        {
+            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            return;
+        }
+        return;
+    }
+    
     //All checks passed for now : 
     Response temp{};
-    std::string response=build_response(temp);
+    temp.body=*file_body;
+    temp.headers.push_back({"Content-Type", std::string{get_content_type(resolved_path->string())}});
+    std::string response=build_response(temp, req->method != RequestMethod::Head);
     if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
     {
         std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";

@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 4 complete: the server parses HTTP/1.1 requests.** It reads complete requests, validates the request line and headers against RFC 9112, and answers with the right status code: `200` for its page, `404` for unknown targets, and `400`, `501` or `505` for invalid requests. `HEAD` is supported, and the parser has unit tests.
+**Stage 5 in progress: the server serves static files.** It parses HTTP/1.1 requests, decodes the target, and serves files from the `www/` folder with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`. Still to come in this stage: a `--root` option and a receive timeout.
 
 The server:
 
@@ -17,8 +17,11 @@ The server:
 - reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
 - parses the request with the `http` library and answers invalid requests with the matching status code
-- serves one page at `/`; `GET` gets the page, `HEAD` gets the same headers without the body
-- builds responses with `http_response()`, which writes the status line, `Content-Type`, a computed `Content-Length` and `Connection: close`, and closes the connection after each response
+- percent-decodes the request target and removes the query string (`/my%20page.html?v=2` → `/my page.html`)
+- maps the decoded path to a file inside `www/` with `resolve_path()`, which blocks path traversal (`..`, symlinks leading out of the folder) and hidden files such as `.git/`
+- serves `index.html` for `/` and for any directory
+- reads the file in binary mode and sends it with a `Content-Type` chosen from its extension; `HEAD` gets the same headers without the body
+- builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and `Connection: close`; the connection is closed after each response
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
@@ -30,7 +33,7 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 |---|---|
 | Methods | `GET`, `HEAD` (the two that RFC 9110 requires). The other standard methods are recognised and answered with `501` |
 | Versions | `HTTP/1.1` and `HTTP/1.0`; `HTTP/1.2` to `HTTP/1.9` are treated as `HTTP/1.1` |
-| Request target | Origin form only (must start with `/`) |
+| Request target | Origin form only (must start with `/`); percent-decoded once; the query string is ignored |
 | Headers | Parsed and validated; names are case-insensitive |
 | `Host` | Exactly one required in HTTP/1.1 requests; optional in HTTP/1.0 |
 | Request bodies | Not read (`GET` and `HEAD` have none) |
@@ -48,14 +51,42 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 5. **Each header line** (RFC 9112 section 5): contains a colon; no whitespace at the start of the line or between the name and the colon; no stray `\r` or `\n`. The value is trimmed of spaces and tabs at both ends only, and the name is stored in lowercase.
 6. **`Host`**: exactly one in an HTTP/1.1 request (RFC 9112 section 3.2).
 
+Before the headers are checked, `decode_target()` turns the target into a path: anything after `?` is removed, a `#` is rejected, and each `%XX` is decoded once. A `%` not followed by two hex digits, or one that decodes to a null byte, is a `400`.
+
+## Serving files
+
+`resolve_path(root, path)` turns a decoded request path into a file inside the document root (`www/`), or refuses:
+
+1. The path is split at `/`. A `..` segment is refused with `403`; a segment starting with `.` (hidden files, `.git/`) gets `404`, so the server doesn't reveal that it exists.
+2. The leading `/` is removed before joining with the root. (Joining `www` with an absolute path such as `/etc/passwd` would replace the root.)
+3. The joined path is made canonical with `std::filesystem::weakly_canonical()`, which resolves `.`, `..` and symlinks, and must still be inside the canonical root (checked with `std::filesystem::relative()`). This catches a symlink inside `www/` that points elsewhere: `403`.
+4. A path that doesn't exist is `404`. A directory is served as its `index.html`, checked against the root again.
+5. Anything that isn't a regular file (a directory without `index.html`, a device, a socket) is `403`.
+
+Every filesystem call uses the `std::error_code` overload, so a problem such as a folder without read permission or a name longer than 255 bytes becomes a `404` instead of an exception that would stop the server.
+
+`read_file()` reads the whole file in binary mode, byte for byte, so images and other binary files arrive intact. `get_content_type()` picks the `Content-Type` from the extension of the resolved file, case-insensitively:
+
+| Extension | `Content-Type` |
+|---|---|
+| `.html`, `.htm` | `text/html; charset=utf-8` |
+| `.css` | `text/css; charset=utf-8` |
+| `.js` | `text/javascript; charset=utf-8` |
+| `.json` | `application/json` |
+| `.txt` | `text/plain; charset=utf-8` |
+| `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.ico` | the matching `image/...` type |
+| anything else | `application/octet-stream` (the browser downloads it instead of displaying it) |
+
 ### Status codes
 
 | Status | When |
 |---|---|
-| `200 OK` | `GET` or `HEAD` for `/` |
-| `400 Bad Request` | Malformed request line, target or version; malformed header; missing or duplicate `Host` |
-| `404 Not Found` | Any target other than `/` |
+| `200 OK` | `GET` or `HEAD` for a file inside `www/` |
+| `400 Bad Request` | Malformed request line, target or version; bad percent-encoding; malformed header; missing or duplicate `Host` |
+| `403 Forbidden` | Path traversal (`..`, or a symlink leading outside `www/`); a directory without `index.html` |
+| `404 Not Found` | No such file; hidden files and folders (names starting with `.`) |
 | `431 Request Header Fields Too Large` | Headers larger than 8 KiB |
+| `500 Internal Server Error` | A file was found but could not be read |
 | `501 Not Implemented` | Any method other than `GET` and `HEAD`, including unknown ones |
 | `505 HTTP Version Not Supported` | `HTTP/2.0` or `HTTP/3.0` |
 
@@ -63,15 +94,16 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 
 ## Code structure
 
-The code is split into two libraries and the server program:
+The code is split into three libraries and the server program:
 
 ```
-server.cpp   main(), handle_client(), responses     ← what the server does
-   ├── net   sockets: listening, sending, receiving   ← how bytes move
-   └── http  request parsing                          ← what the bytes mean
+server.cpp   main(), handle_client()                  ← what the server does
+   ├── net    sockets: listening, sending, receiving  ← how bytes move
+   ├── http   request parsing, response building      ← what the bytes mean
+   └── files  path resolution, file reading           ← where the content comes from
 ```
 
-`server.cpp` only accepts connections, asks `net` for the request bytes, asks `http` to parse them, and decides the response.
+`server.cpp` only accepts connections, asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
 
 ### The `net` library
 
@@ -87,7 +119,7 @@ server.cpp   main(), handle_client(), responses     ← what the server does
 
 ### The `http` library
 
-`include/http.h` and `src/http.cpp` hold all HTTP parsing, with no socket code, so the parser can be used by the server and tested on its own.
+`include/http.h` and `src/http.cpp` hold all HTTP parsing and response building, with no socket code, so the parser can be used by the server and tested on its own.
 
 | Function | Job |
 |---|---|
@@ -95,9 +127,22 @@ server.cpp   main(), handle_client(), responses     ← what the server does
 | `parse_request_line(line)` | Validates the request line and returns method, target and version |
 | `parse_request_headers(block)` | Splits the header block into lines |
 | `parse_request_header(line)` | Validates one header line and returns its lowercase name and trimmed value |
+| `decode_target(target)` | Removes the query string and percent-decodes the target into a path |
 | `status_for(error)` | Maps a parse error to its status code and reason phrase |
+| `build_response(response, include_body)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD` |
+| `error_response(code, reason)` | A small HTML error page with `Content-Type` and `Cache-Control: no-store` |
 
 Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
+
+### The `files` library
+
+`include/file_service.h` and `src/file_service.cpp` hold everything that touches the filesystem.
+
+| Function | Job |
+|---|---|
+| `resolve_path(root, path)` | Maps a request path to a file inside the root, or refuses (see [Serving files](#serving-files)) |
+| `read_file(path)` | Reads the whole file in binary mode |
+| `get_content_type(path)` | `Content-Type` from the file extension |
 
 ### Error handling
 
@@ -110,9 +155,11 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `send_all()` | nothing (all bytes sent) | `errno` |
 | `recv_some()` | bytes received (`0` = client closed) | `errno` |
 | `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, or `RecvFailed` with its `errno` |
-| `parse_request()` and its helpers | `Request` (method, target, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
+| `parse_request()` and its helpers | `Request` (method, target, decoded path, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
+| `resolve_path()` | the file's canonical path | `FileError`: `Forbidden` (403) or `NotFound` (404) |
+| `read_file()` | the file's contents | `FileError::ReadFailed` (500) |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, parse errors get their status code, and `RecvFailed` is logged.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
 
 ### The client
 
@@ -120,7 +167,11 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ### Current limitations
 
-- Only one page, at `/`; serving files from a folder comes in stage 5.
+- The document root is `www/`, relative to the directory the server is started from; a `--root` option is still to come.
+- No receive timeout yet: a client that connects and sends nothing holds the (single-threaded) server.
+- Each file is read whole into memory before sending; very large files would use a lot of memory (`sendfile()` would avoid this).
+- A directory requested without a trailing slash (`/docs`) is served directly instead of being redirected to `/docs/`, so relative links inside its `index.html` resolve against the wrong folder.
+- Only the file types in the table above get a specific `Content-Type`.
 - One request per connection (`Connection: close`); keep-alive comes after concurrency.
 - The server is iterative: it serves one client at a time.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
@@ -143,7 +194,7 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `net` and `http` libraries, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server links both libraries; the tests link `http`.
+This builds the `net`, `http` and `files` libraries, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server links all three libraries; the tests link `http`.
 
 ### Tests
 
@@ -166,13 +217,13 @@ The configure step also writes `compile_commands.json`, which clangd (for exampl
 
 ## Run
 
-Start the server in one terminal:
+Start the server **from the repository root**, so it finds the `www/` folder:
 
 ```sh
 ./build/server
 ```
 
-Then open **`http://localhost:8080`** in a browser. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
+Then open **`http://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `http://localhost:8080/style.css`. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
 
 To see the exact request and response, use `curl`:
 
@@ -203,8 +254,7 @@ printf 'GET / HTTP/1.1\r\n\r\n'                        | nc -N localhost 8080 | 
 printf 'GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n'  | nc -N localhost 8080 | head -1
 printf 'GET / HTTP/1.1\r\nHost : x\r\n\r\n'            | nc -N localhost 8080 | head -1
 
-# targets and methods → 404, 501
-printf 'GET /nope HTTP/1.1\r\nHost: x\r\n\r\n'         | nc -N localhost 8080 | head -1
+# methods → 501
 printf 'DELETE / HTTP/1.1\r\nHost: x\r\n\r\n'          | nc -N localhost 8080 | head -1
 
 # request split into two pieces → still 200
@@ -212,6 +262,19 @@ printf 'DELETE / HTTP/1.1\r\nHost: x\r\n\r\n'          | nc -N localhost 8080 | 
 
 # headers that never end → 431 at 8 KiB
 head -c 20000 /dev/zero | tr '\0' 'a' | nc -N localhost 8080 | head -1
+```
+
+File serving and path traversal, with `curl` (`--path-as-is` stops curl from removing `..` itself before sending; `-o /dev/null -w` prints just the status code):
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/                          # 200
+curl -sI http://localhost:8080/style.css | grep -i content-type                        # text/css
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/index.html?v=2            # 200 (query ignored)
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/nope.html                 # 404
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/.git/config               # 404
+curl -s -o /dev/null -w '%{http_code}\n' --path-as-is http://localhost:8080/../CMakeLists.txt  # 403
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%2e%2e/CMakeLists.txt     # 403
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%zz                       # 400
 ```
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
@@ -225,13 +288,17 @@ cpp-https-server/
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 │   ├── net.h                 # socket functions, ReadError
-│   └── http.h                # Request, Header, methods, versions, parse errors
+│   ├── http.h                # Request, Response, methods, versions, parse errors
+│   └── file_service.h        # FileError, path resolution, file reading
 ├── src/
-│   ├── server.cpp            # HTTP server: main(), handle_client(), responses
+│   ├── server.cpp            # HTTP server: main(), handle_client()
 │   ├── net.cpp               # socket code (net library)
 │   ├── FileDescriptor.cpp    # (net library)
-│   ├── http.cpp              # request parser (http library)
+│   ├── http.cpp              # request parser, response builder (http library)
+│   ├── file_service.cpp      # files library
 │   └── client.cpp            # stage 1 TCP client
+├── www/                      # document root: the files the server serves
+│   └── index.html
 └── tests/
     └── http_test.cpp         # parser unit tests, run with ctest
 ```
@@ -251,7 +318,13 @@ cpp-https-server/
   - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
   - [x] Unit tests for the parser (CTest)
   - [x] Socket code moved out of `server.cpp` into a `net` library
-- [ ] **5. Static file serving**: path-traversal protection and timeouts
+- [ ] **5. Static file serving**
+  - [x] Percent-decode the target and drop the query string
+  - [x] `Response` struct, `build_response()` and HTML error pages
+  - [x] `files` library: map paths into `www/`, block path traversal and hidden files, `index.html` for directories
+  - [x] Read files in binary mode; `Content-Type` from the extension; `403`, `404` and `500` for file errors
+  - [ ] `--root` option for the document root
+  - [ ] Receive timeout, so an idle client can't hold the server
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
