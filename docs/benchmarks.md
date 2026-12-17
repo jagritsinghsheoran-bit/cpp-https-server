@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:** The single-threaded server peaks at about 45,000 requests/s for small files and about 700–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread.
+**Summary:** The single-threaded server peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread.
 
 ## Setup
 
@@ -73,6 +73,6 @@ Listen backlog: SOMAXCONN
 - **Throughput is flat once the server is busy.** For 1 KiB files the server handles about 45,000 requests/s at 10, 50 and 100 connections alike, roughly one request every 22 µs. Adding clients doesn't add throughput, because only one request is handled at a time.
 - **One connection can't keep the server busy.** At 1 connection it reaches only about 15,000 requests/s. Between requests the server sits idle while wrk reads the response, closes the connection and opens a new one. From 10 connections on, a connection is always waiting in the accept queue, so the server never idles.
 - **Latency is almost entirely queueing.** Median latency grows in proportion to the number of connections (0.20 ms → 1.08 ms → 2.18 ms for 1 KiB at 10, 50 and 100 connections) and matches Little's law (connections ÷ throughput) within about 10%. Each request takes the same time to process; it just waits behind more requests.
-- **Large files are limited by copying bytes.** 100 KiB and 10 MiB both level off at about 700–750 MB/s. Each response is copied several times: the file into a string by `read_file()`, the body into the response by `build_response()`, then into the kernel's send buffer. `sendfile()` would let the kernel send the file directly and skip the copies in the server.
+- **Large files are limited by copying bytes.** 100 KiB and 10 MiB both level off at about 660–750 MB/s. Each response is copied several times: the file into a string by `read_file()`, the body into the response by `build_response()`, then into the kernel's send buffer. `sendfile()` would let the kernel send the file directly and skip the copies in the server.
 - **One large transfer holds up everyone.** A 10 MiB response takes about 14.5 ms, so at 100 connections requests wait about 1.45 s in line, and 47 requests passed wrk's 2-second timeout. This is the cost of serving one client at a time, and what stage 7 should remove.
 - **Latency is consistent.** p99 stays close to p50 in every run (for example 2.28 ms vs 2.18 ms for 1 KiB at 100 connections). With the server and wrk pinned to separate cores, scheduler noise is small, and with a `SOMAXCONN` backlog no connections were dropped at 50 or 100 connections.
