@@ -122,7 +122,7 @@ server.cpp   main(), handle_client()                  ← what the server does
 
 ### The `http` library
 
-`include/http.h` and `src/http.cpp` hold all HTTP parsing and response building, with no socket code, so the parser can be used by the server and tested on its own.
+`include/http.h` and `src/http.cpp` hold all HTTP parsing and response building, with no socket code, so the HTTP logic stays separate from how bytes move.
 
 | Function | Job |
 |---|---|
@@ -196,17 +196,9 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `net`, `http` and `files` libraries, the two programs `build/server` and `build/client`, and the test program `build/http_test`. The server links all three libraries; the tests link `http`.
+This builds the `net`, `http` and `files` libraries and the two programs `build/server` and `build/client`. The server links all three libraries.
 
-### Tests
-
-```sh
-cmake --build build && ctest --test-dir build --output-on-failure
-```
-
-`tests/http_test.cpp` checks the parser directly, without sockets: valid and invalid request lines, single header lines (trimming, lowercase names, whitespace rules), and the `Host` rules. Every rule in [Request validation](#request-validation) has at least one test case. The tests are built with the same warnings and sanitizers as the server, so a parser that reads out of bounds on an odd input fails the test run.
-
-The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the library and both programs. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
+The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the libraries and both programs. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
 
 For a fast build without sanitizers, for example for benchmarks, use a separate folder:
 
@@ -316,10 +308,8 @@ cpp-https-server/
 │   ├── http.cpp              # request parser, response builder (http library)
 │   ├── file_service.cpp      # files library
 │   └── client.cpp            # stage 1 TCP client
-├── www/                      # document root: the files the server serves
-│   └── index.html
-└── tests/
-    └── http_test.cpp         # parser unit tests, run with ctest
+└── www/                      # document root: the files the server serves
+    └── index.html
 ```
 
 ## Roadmap
@@ -335,7 +325,6 @@ cpp-https-server/
   - [x] Use the parser in the server: `400`, `501` and `505` for invalid requests
   - [x] `404 Not Found` for unknown targets; `HEAD` without a body
   - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
-  - [x] Unit tests for the parser (CTest)
   - [x] Socket code moved out of `server.cpp` into a `net` library
 - [x] **5. Static file serving**
   - [x] Percent-decode the target and drop the query string

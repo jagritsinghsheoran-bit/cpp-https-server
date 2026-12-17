@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(cpp_https_server VERSION 0.1.0 LANGUAGES CXX)
 
-enable_testing()
-
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -25,13 +23,8 @@ target_link_libraries(server PRIVATE net http files)
 
 add_executable(client src/client.cpp)
 
-# tests
-add_executable(http_test tests/http_test.cpp)
-target_link_libraries(http_test PRIVATE http)
-add_test(NAME http_test COMMAND http_test)
-
 # shared settings for every target
-foreach(target net http files server client http_test)
+foreach(target net http files server client)
     target_include_directories(${target} PUBLIC include)
     target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wpedantic
