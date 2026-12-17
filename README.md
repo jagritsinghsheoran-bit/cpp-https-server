@@ -6,14 +6,16 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 5 in progress: the server serves static files.** It parses HTTP/1.1 requests, decodes the target, and serves files from the `www/` folder with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`. Still to come in this stage: a `--root` option and a receive timeout.
+**Stage 5 complete: the server serves static files.** It parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
 The server:
 
+- checks the document root once at startup (it must exist and be a directory) and prints what it is serving
 - resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address)
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
+- gives each client a 5-second receive timeout (`SO_RCVTIMEO`), so an idle connection can't hold the server forever
 - reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
 - parses the request with the `http` library and answers invalid requests with the matching status code
@@ -115,6 +117,7 @@ server.cpp   main(), handle_client()                  ← what the server does
 | `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
 | `read_request()` | Receives until the end of the headers, with the 8 KiB limit |
 | `recv_some()`, `send_all()` | One `recv()`; a `send()` loop that handles partial sends |
+| `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a `recv()` that waits too long fails with `EAGAIN` |
 | `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
 
 ### The `http` library
@@ -154,12 +157,13 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `try_candidate()`, `make_listener()` | owned `FileDescriptor` | `errno`, printed with `strerror()` |
 | `send_all()` | nothing (all bytes sent) | `errno` |
 | `recv_some()` | bytes received (`0` = client closed) | `errno` |
-| `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, or `RecvFailed` with its `errno` |
+| `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, `Timeout` (`EAGAIN`/`EWOULDBLOCK` from the receive timeout), or `RecvFailed` with its `errno` |
+| `set_receive_timeout()` | nothing | `errno` |
 | `parse_request()` and its helpers | `Request` (method, target, decoded path, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
 | `resolve_path()` | the file's canonical path | `FileError`: `Forbidden` (403) or `NotFound` (404) |
 | `read_file()` | the file's contents | `FileError::ReadFailed` (500) |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` ends it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
 
 ### The client
 
@@ -167,13 +171,11 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ### Current limitations
 
-- The document root is `www/`, relative to the directory the server is started from; a `--root` option is still to come.
-- No receive timeout yet: a client that connects and sends nothing holds the (single-threaded) server.
+- The server is single-threaded, so an idle client still holds every other client for up to the 5-second timeout. Stage 7 removes this.
 - Each file is read whole into memory before sending; very large files would use a lot of memory (`sendfile()` would avoid this).
 - A directory requested without a trailing slash (`/docs`) is served directly instead of being redirected to `/docs/`, so relative links inside its `index.html` resolve against the wrong folder.
 - Only the file types in the table above get a specific `Content-Type`.
 - One request per connection (`Connection: close`); keep-alive comes after concurrency.
-- The server is iterative: it serves one client at a time.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
 - Header names are checked for whitespace but not against the full set of characters RFC 9110 allows in a field name.
 - A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
@@ -217,10 +219,19 @@ The configure step also writes `compile_commands.json`, which clangd (for exampl
 
 ## Run
 
-Start the server **from the repository root**, so it finds the `www/` folder:
+Start the server from the repository root:
 
 ```sh
-./build/server
+./build/server                 # serves ./www
+./build/server --root path/to/site   # serves another folder
+```
+
+At startup the server resolves the document root to an absolute path and prints it (`Serving /home/.../www on http://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
+
+Build and start in one step, so a failed build never leaves you testing the old binary:
+
+```sh
+cmake --build build && ./build/server
 ```
 
 Then open **`http://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `http://localhost:8080/style.css`. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
@@ -277,6 +288,14 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%2e%2e/CMakeLists
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%zz                       # 400
 ```
 
+Receive timeout: connect and send nothing.
+
+```sh
+nc localhost 8080                     # the server logs "Client Closed Connection" after 5 s
+# while that nc is still open, in another terminal:
+time curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/   # 200 within ~5 s
+```
+
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
 
 ## Project structure
@@ -318,13 +337,13 @@ cpp-https-server/
   - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
   - [x] Unit tests for the parser (CTest)
   - [x] Socket code moved out of `server.cpp` into a `net` library
-- [ ] **5. Static file serving**
+- [x] **5. Static file serving**
   - [x] Percent-decode the target and drop the query string
   - [x] `Response` struct, `build_response()` and HTML error pages
   - [x] `files` library: map paths into `www/`, block path traversal and hidden files, `index.html` for directories
   - [x] Read files in binary mode; `Content-Type` from the extension; `403`, `404` and `500` for file errors
-  - [ ] `--root` option for the document root
-  - [ ] Receive timeout, so an idle client can't hold the server
+  - [x] `--root` option; the document root is checked once at startup
+  - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
 - [ ] **6. Baseline benchmark**: single-threaded throughput and latency
 - [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
