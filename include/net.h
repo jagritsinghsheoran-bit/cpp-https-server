@@ -28,9 +28,9 @@
 
 namespace constants
 {
-    constexpr std::size_t maxBufferSize=1024;
+    constexpr std::size_t maxBufferSize=8192;
     constexpr int reuse =1;//for setsockopt
-    constexpr int backlog=10;
+    constexpr int backlog=SOMAXCONN;
     constexpr std::size_t maxRequestSize=8192;
 }
 
