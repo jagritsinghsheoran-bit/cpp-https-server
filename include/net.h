@@ -39,6 +39,7 @@ enum Kind
     Closed,
     TooLarge,
     RecvFailed,
+    Timeout,
 };
 struct ReadError
 {
@@ -59,3 +60,5 @@ void *get_in_addr(struct sockaddr *sa);
 
 std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd);
 
+
+std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds);

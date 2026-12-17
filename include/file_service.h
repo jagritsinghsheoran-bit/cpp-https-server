@@ -6,7 +6,7 @@
 
 enum class FileError
 {
-    Forbidden,  //'..' outside the root/not a regular file  403
+    Forbidden,  //'..' outside the root/not a regular file  403 
     NotFound,   //Missing,hidden file   404
     ReadFailed, //any other read error(server side)  500
 };

@@ -4,8 +4,6 @@
 
 
 
-
-
 #include <cerrno>
 #include <memory>
 
@@ -14,6 +12,7 @@
 #include "net.h"
 
 #include "file_service.h"
+
 
 
 Response file_error_response(FileError e)
@@ -29,9 +28,8 @@ Response file_error_response(FileError e)
     }
     return error_response(500, "Internal Server Error");
 }
-void handle_client(const FileDescriptor& new_fd)
+void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& root)
 {
-    const std::filesystem::path root = "www";
     auto raw=read_request(new_fd);
     if(!raw)
     {
@@ -106,7 +104,7 @@ void handle_client(const FileDescriptor& new_fd)
     
     //All checks passed for now : 
     Response temp{};
-    temp.body=*file_body;
+    temp.body=std::move(*file_body);
     temp.headers.push_back({"Content-Type", std::string{get_content_type(resolved_path->string())}});
     std::string response=build_response(temp, req->method != RequestMethod::Head);
     if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
@@ -115,8 +113,26 @@ void handle_client(const FileDescriptor& new_fd)
         return;
     }
 }
-int main()
+int main(int argc,char* argv[])
 {
+    std::filesystem::path root = "www";
+
+    if (argc == 3 && argv[1] == std::string_view{"--root"})
+        root = argv[2];
+    else if (argc != 1)
+    {
+        std::cerr << "Usage: " << argv[0] << " [--root DIR]\n";
+        return 1;
+    }
+
+    std::error_code ec;
+    root = std::filesystem::canonical(root, ec);
+    if (ec || !std::filesystem::is_directory(root, ec))
+    {
+        std::cerr << "Document root not found: " << (argc == 3 ? argv[2] : "www") << "\n";
+        return 1;
+    }
+
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
 
     struct addrinfo hints{};
@@ -145,6 +161,8 @@ int main()
         return 1;
     }
     FileDescriptor sockfd=std::move(*listener);
+
+    std::cout << "Serving " << root.string() << " on http://localhost:8080\n";
     
     while(true)
     {
@@ -158,12 +176,18 @@ int main()
         continue;
         }
         FileDescriptor new_fd{raw};                            
-        
+        auto t=set_receive_timeout(new_fd,5);
+        if(!t)
+        {
+            int err=t.error();
+            std::cerr<<"timout: "<<std::strerror(err)<<"\n";
+            continue;
+        }
         
         inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
         std::cout<<"Server got connection from : "<<s<<"\n";
 
-        handle_client(new_fd);
+        handle_client(new_fd,root);
         
         std::cout<<"Client Closed Connection ! \n";
     }

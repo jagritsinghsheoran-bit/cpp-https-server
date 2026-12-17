@@ -1,4 +1,5 @@
 #include "net.h"
+#include <sys/time.h>
 
 namespace
 {
@@ -91,7 +92,7 @@ std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
         {
             ReadError err;
             err.err=n.error();
-            err.kind=RecvFailed;
+            err.kind=(n.error()==EAGAIN || n.error()==EWOULDBLOCK) ? Timeout : RecvFailed;
             return std::unexpected(err);
         }
         if(*n==0)
@@ -131,4 +132,15 @@ std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
         return result;
     }
     return std::unexpected(last_error);
+}
+
+std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds)
+{
+    timeval tv{};
+    tv.tv_sec=seconds;
+    if(setsockopt(fd.get(),SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))<0)
+    {
+        return std::unexpected(errno);
+    }
+    return {};
 }
