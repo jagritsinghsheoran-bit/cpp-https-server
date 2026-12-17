@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 6 complete: the single-threaded server is benchmarked.** It peaks at about 45,000 requests/s for small files and 700–750 MB/s for large ones; above 10 connections, latency grows in proportion to the number of connections (see [Performance](#performance)). Next is concurrency.
+**Stage 6 complete: the single-threaded server is benchmarked.** It peaks at about 45,000 requests/s for small files and 660–750 MB/s for large ones; above 10 connections, latency grows in proportion to the number of connections (see [Performance](#performance)). Next is concurrency.
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
@@ -304,7 +304,7 @@ Measured with `wrk` on a Release build (Intel Core i5-12450H, server pinned to o
 | 100 KiB | 100 | 7,710 | 753.7 | 12.78 ms | 14.02 ms |
 | 10 MiB | 100 | 66 | 660.2 | 1.45 s | 1.71 s (47 timeouts) |
 
-Throughput stops growing from 10 connections on, and latency grows in proportion to the number of connections, because requests wait in line for the single thread. Large files are limited by copying bytes (about 700–750 MB/s). Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+Throughput stops growing from 10 connections on, and latency grows in proportion to the number of connections, because requests wait in line for the single thread. Large files are limited by copying bytes (about 660–750 MB/s). Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
 
 To rerun:
 
