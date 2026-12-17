@@ -6,13 +6,15 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 5 complete: the server serves static files.** It parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
+**Stage 6 complete: the single-threaded server is benchmarked.** It peaks at about 45,000 requests/s for small files and 700–750 MB/s for large ones; above 10 connections, latency grows in proportion to the number of connections (see [Performance](#performance)). Next is concurrency.
+
+The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
 The server:
 
 - checks the document root once at startup (it must exist and be a directory) and prints what it is serving
 - resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address)
-- creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens, and moves on to the next candidate if any step fails
+- creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens with a `SOMAXCONN` backlog, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
 - gives each client a 5-second receive timeout (`SO_RCVTIMEO`), so an idle connection can't hold the server forever
@@ -186,6 +188,7 @@ Each function captures `errno` immediately after the failing call. The caller de
 - A C++23 compiler (developed with Clang)
 - CMake 3.20 or newer
 - `curl` and `nc` (OpenBSD netcat) for testing: `sudo pacman -S curl openbsd-netcat` on Arch-based systems
+- For benchmarks: `wrk` (from the AUR: `paru -S wrk`), `taskset` and Python 3
 
 ## Build
 
@@ -290,12 +293,42 @@ time curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/   # 200 wit
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
 
+## Performance
+
+Measured with `wrk` on a Release build (Intel Core i5-12450H, server pinned to one core, wrk on two others, `Connection: close`). Median of 3 runs of 30 s each.
+
+| File | Connections | Req/s | MB/s | p50 latency | p99 latency |
+|---|---|---|---|---|---|
+| 1 KiB | 1 | 15,452 | 16.6 | 0.02 ms | 0.05 ms |
+| 1 KiB | 100 | 45,349 | 48.6 | 2.18 ms | 2.28 ms |
+| 100 KiB | 100 | 7,710 | 753.7 | 12.78 ms | 14.02 ms |
+| 10 MiB | 100 | 66 | 660.2 | 1.45 s | 1.71 s (47 timeouts) |
+
+Throughput stops growing from 10 connections on, and latency grows in proportion to the number of connections, because requests wait in line for the single thread. Large files are limited by copying bytes (about 700–750 MB/s). Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+
+To rerun:
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release
+taskset -c 0 ./build-release/server > /dev/null      # terminal 1
+./bench/run.sh <label>                               # terminal 2, about 18 minutes
+python3 bench/summarize.py bench/results/<label>
+```
+
+The test files are random bytes in `www/bench/` (not committed): `1k.bin`, `100k.bin` and `10m.bin`.
+
 ## Project structure
 
 ```
 cpp-https-server/
 ├── CMakeLists.txt
 ├── README.md
+├── bench/
+│   ├── run.sh                # runs the wrk benchmark grid
+│   ├── summarize.py          # turns wrk output into tables
+│   └── results/              # raw wrk output, one folder per run
+├── docs/
+│   └── benchmarks.md         # benchmark results and observations
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 │   ├── net.h                 # socket functions, ReadError
@@ -309,7 +342,8 @@ cpp-https-server/
 │   ├── file_service.cpp      # files library
 │   └── client.cpp            # stage 1 TCP client
 └── www/                      # document root: the files the server serves
-    └── index.html
+    ├── index.html
+    └── bench/                # benchmark test files (not committed)
 ```
 
 ## Roadmap
@@ -333,12 +367,16 @@ cpp-https-server/
   - [x] Read files in binary mode; `Content-Type` from the extension; `403`, `404` and `500` for file errors
   - [x] `--root` option; the document root is checked once at startup
   - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
-- [ ] **6. Baseline benchmark**: single-threaded throughput and latency
+- [x] **6. Baseline benchmark**: single-threaded throughput and latency with `wrk`; listen backlog raised to `SOMAXCONN`
 - [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
 - [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
 - [ ] **9. Hardening and final results**: parser fuzzing, graceful close of rejected requests, CI, final benchmarks compared with nginx, write-up
 
 Stretch goals: IPv6 support, a `/status` page, `io_uring`, a reverse proxy, WebSockets, macOS support.
+
+## Credits
+
+The demo site in `www/`, the benchmark scripts in `bench/` and the results write-up in `docs/benchmarks.md` were generated with Claude (Anthropic). The server code and the benchmark method are my own.
 
 ## References
 
