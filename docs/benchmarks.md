@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:**  The single-threaded server peaks at about 45,000 requests/s for small files and about 700–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread..
+**Summary:** The single-threaded server peaks at about 45,000 requests/s for small files and about 700–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread.
 
 ## Setup
 
@@ -11,7 +11,7 @@
 - Compiler: GCC 16.2.1 20261122
 - Build: Release (`cmake -B build-release -DCMAKE_BUILD_TYPE=Release`), no sanitizers
 - wrk: 4.2.0
-- Commit measured: e4b1a32, plus uncommitted changes in `include/net.h` (listen backlog `SOMAXCONN`, 8192-byte read buffer)
+- Commit measured: a75942d
 - Conditions: on AC power, performance power profile, server pinned to core 0, wrk pinned to cores 2-3 with `taskset`
 
 ## Method
