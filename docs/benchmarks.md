@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server.
+**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server. With keep-alive (also stage 7), a single connection serves about 40,000 requests/s for 1 KiB files, 2.1× the thread pool without it. But a worker now stays with one connection until it ends, so with more connections than workers only 4 connections get answers; the keep-alive rows above 4 connections measure 4.
 
 ## Setup
 
@@ -134,3 +134,63 @@ Median requests/s at 100 connections:
 - **1 KiB doubles, but wrk may be the limit.** Throughput stays at about 94,000 requests/s from 50 to 100 connections. In stage 6, connections ÷ throughput matched the median latency (Little's law). Here it gives about 1.06 ms at 100 connections, while the median is 0.43 ms and even p99 is 0.96 ms. So each connection spends more than half its time outside the measured request, in wrk opening and closing connections. This suggests the four wrk threads on the slower cores can't create connections fast enough. 100 KiB and 10 MiB don't show this gap. Watch wrk's CPU use during a 1 KiB run to confirm.
 - **Single-connection results aren't comparable.** wrk moved to slower cores at the same time as the server change, so the 1-connection rows measure both. 100 KiB at 1 connection fell from 7,081 to 3,950 requests/s, and its three runs varied (3,863–4,419). The cause isn't known yet.
 - **Errors:** the medians show none. One of the three 1 KiB, 10-connection runs had 5 timeouts.
+
+## Stage 7: keep-alive
+
+The server now keeps a connection open after a response and reads the next request on it. HTTP/1.1 connections stay open unless the client sends `Connection: close`. HTTP/1.0 connections stay open only with `Connection: keep-alive`. A worker stays with its connection until the client closes it, sends `Connection: close`, sends an invalid request, pipelines a request, or sends nothing for 5 s.
+
+Changes from the thread-pool run:
+
+- Date: 2026-12-19
+- Commit measured: e610b5d
+- Server started with the same command: `taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null`
+- wrk reuses each connection for many requests, because the server no longer sends `Connection: close`
+
+Everything else is as in the thread-pool run.
+
+**Read the 10, 50 and 100 connection rows as 4 connections.** A worker serves one connection until it ends, and wrk never ends its connections. So 4 of wrk's connections are served for the whole run, and the others wait in the queue with no answer. wrk counts a timeout only when a late response arrives, so these requests don't appear as errors. Throughput × median latency gives about 4 requests in progress in every row from 10 connections on (for example, 126,420 requests/s × 0.03 ms ≈ 3.8). A separate check confirms it: with 4 keep-alive connections busy, a 5th client waited until one of them closed.
+
+### 1 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 40267 | 43.4 | 0.02 ms | 0.03 ms | 0.03 ms | 0 |
+| 10 | 123207 | 132.7 | 0.03 ms | 0.03 ms | 0.05 ms | 0 |
+| 50 | 125334 | 134.9 | 0.03 ms | 0.03 ms | 0.04 ms | 0 |
+| 100 | 126420 | 136.1 | 0.03 ms | 0.03 ms | 0.04 ms | 0 |
+
+### 100 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 7506 | 733.8 | 0.13 ms | 0.14 ms | 0.14 ms | 0 |
+| 10 | 22469 | 2201.6 | 0.18 ms | 0.18 ms | 0.19 ms | 0 |
+| 50 | 22490 | 2201.6 | 0.18 ms | 0.18 ms | 0.19 ms | 0 |
+| 100 | 22500 | 2201.6 | 0.18 ms | 0.18 ms | 0.20 ms | 0 |
+
+### 10 MiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 96 | 952.3 | 10.43 ms | 10.67 ms | 10.98 ms | 0 |
+| 10 | 278 | 2785.3 | 14.33 ms | 14.75 ms | 16.09 ms | 0 |
+| 50 | 256 | 2560.0 | 14.20 ms | 16.32 ms | 16.81 ms | 0 |
+| 100 | 268 | 2672.6 | 13.99 ms | 16.14 ms | 16.71 ms | 0 |
+
+### Compared with the thread-pool run
+
+At 1 connection, the only row where both runs served every connection:
+
+| File | Thread pool (req/s) | Keep-alive (req/s) | Change |
+|---|---|---|---|
+| 1 KiB | 19155 | 40267 | 2.1× |
+| 100 KiB | 3950 | 7506 | 1.9× |
+| 10 MiB | 84 | 96 | 1.1× |
+
+### Observations
+
+- **Reusing the connection doubles small-file throughput.** At 1 connection, there is no new TCP connection, `accept()` or handover to a worker for each request. 1 KiB goes from 19,155 to 40,267 requests/s, and 100 KiB from 3,950 to 7,506. 10 MiB gains only 14%, because copying 10 MiB costs far more than setting up a connection.
+- **The 100 KiB single-connection drop is gone.** In the thread-pool run, 100 KiB at 1 connection fell to 3,950 requests/s. With keep-alive and the same wrk setup it is 7,506, and the three runs agree (7,430–7,520). This suggests the drop came from setting up a connection per request with wrk on the slower cores.
+- **4 connections reach the thread pool's limit for large files.** 100 KiB stays at about 22,500 requests/s (2,200 MB/s) and 10 MiB at 256–278 requests/s (2,560–2,790 MB/s), the same as the thread-pool run at 100 connections. 1 KiB reaches about 126,000 requests/s on 4 connections, against 94,000 on 100 connections without keep-alive.
+- **More keep-alive clients than workers leave the rest waiting.** A client that keeps sending holds its worker for as long as it likes, and an idle one holds it for up to 5 s. Ways to fix this: close idle connections sooner, limit the requests per connection, or use an event loop that doesn't tie a thread to a connection.
+- **Errors:** none in any of the 36 runs. Requests that were never answered aren't counted (see above).

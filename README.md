@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 7 in progress: the server is multithreaded.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×), and an idle or slow client no longer holds up anyone else (see [Performance](#performance)). Next is keep-alive.
+**Stage 7 in progress: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×). Keep-alive lets a client send many requests on one connection, which doubles small-file throughput on a single connection. A worker now stays with its connection until the connection ends, so when there are more busy keep-alive clients than workers, the rest wait (see [Performance](#performance)).
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
@@ -72,7 +72,8 @@ The server:
 - maps the decoded path to a file inside `www/` with `resolve_path()`, which blocks path traversal (`..`, symlinks leading out of the folder) and hidden files such as `.git/`
 - serves `index.html` for `/` and for any directory
 - reads the file in binary mode and sends it with a `Content-Type` chosen from its extension; `HEAD` gets the same headers without the body
-- builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and `Connection: close`; the connection is closed after each response
+- builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and a `Connection` header (`keep-alive` or `close`)
+- keeps the connection open for the next request: HTTP/1.1 by default, HTTP/1.0 only with `Connection: keep-alive`; it closes the connection after `Connection: close`, after an invalid request, after a pipelined request, or after 5 s with no new request
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 
@@ -87,6 +88,16 @@ Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance core
 | 10 MiB | 66 req/s, 660 MB/s, p50 1.45 s, 47 timeouts | 266 req/s, 2,662 MB/s, p50 369 ms, no errors | 4.0× |
 
 The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server. Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+
+With keep-alive, wrk reuses each connection, so there is no new TCP connection per request. At 1 connection:
+
+| File | Thread pool | Thread pool with keep-alive | Speed-up |
+|---|---|---|---|
+| 1 KiB | 19,155 req/s | 40,267 req/s | 2.1× |
+| 100 KiB | 3,950 req/s | 7,506 req/s | 1.9× |
+| 10 MiB | 84 req/s | 96 req/s | 1.1× |
+
+With more connections than workers, only 4 of wrk's connections are served; the others wait for the whole run. wrk doesn't report these as errors, so the keep-alive results above 4 connections in [docs/benchmarks.md](docs/benchmarks.md) measure 4 connections.
 
 To rerun:
 
@@ -163,7 +174,7 @@ cpp-https-server/
   - [x] Thread pool: worker threads, a mutex-protected connection queue, a condition variable for idle workers
   - [x] `--threads` option; the default follows the machine's hardware threads
   - [x] Benchmarked against the single-threaded baseline
-  - [ ] Keep-alive: several requests per connection
+  - [x] Keep-alive: several requests per connection
 - [ ] **8. TLS/HTTPS**: OpenSSL on the thread-pool server, with certificates from `mkcert` locally and Let's Encrypt in production; benchmarked with and without TLS
 - [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option)
 - [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
@@ -221,7 +232,8 @@ The queue holds `FileDescriptor`s, which are move-only, so each connection is ow
 | `parse_request_header(line)` | Validates one header line and returns its lowercase name and trimmed value |
 | `decode_target(target)` | Removes the query string and percent-decodes the target into a path |
 | `status_for(error)` | Maps a parse error to its status code and reason phrase |
-| `build_response(response, include_body)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD` |
+| `build_response(response, include_body, keep_alive)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD`; `keep_alive` picks the `Connection` header |
+| `wants_keep_alive(request)` | Whether the client wants the connection kept open, from its version and `Connection` header |
 | `error_response(code, reason)` | A small HTML error page with `Content-Type` and `Cache-Control: no-store` |
 
 Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
@@ -248,7 +260,7 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 | Headers | Parsed and validated; names are case-insensitive |
 | `Host` | Exactly one required in HTTP/1.1 requests; optional in HTTP/1.0 |
 | Request bodies | Not read (`GET` and `HEAD` have none) |
-| Connections | One request per connection (`Connection: close`) |
+| Connections | Keep-alive: HTTP/1.1 by default, HTTP/1.0 with `Connection: keep-alive`; `Connection: close` ends it. Pipelining is not supported: the server answers the first request and closes |
 | Header size | Up to 8 KiB |
 
 ### Request validation
@@ -323,13 +335,13 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ## Current limitations
 
-- Each worker handles one connection at a time, so if every worker is busy with slow or idle clients, new clients wait in the queue (up to the 5-second timeout). More workers (`--threads`) raise this limit.
+- Each worker stays with one connection until it ends, so if every worker is busy with keep-alive, slow or idle clients, new clients wait in the queue. A keep-alive client that keeps sending holds its worker for as long as it likes; an idle one holds it for up to 5 s. More workers (`--threads`) raise this limit.
 - The connection queue has no size limit.
 - All connections are accepted by the main thread; for small files this single acceptor is now the main limit on throughput.
 - Each file is read whole into memory before sending; very large files would use a lot of memory (`sendfile()` would avoid this).
 - A directory requested without a trailing slash (`/docs`) is served directly instead of being redirected to `/docs/`, so relative links inside its `index.html` resolve against the wrong folder.
 - Only the file types in the table above get a specific `Content-Type`.
-- One request per connection (`Connection: close`); keep-alive is next.
+- Pipelined requests (a second request sent before the first answer arrives) are not supported: the server answers the first one and closes the connection.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
 - Header names are checked for whitespace but not against the full set of characters RFC 9110 allows in a field name.
 - A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
