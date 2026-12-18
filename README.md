@@ -392,7 +392,7 @@ Build and start in one step, so a failed build never leaves you testing the old 
 cmake --build build && ./build/server
 ```
 
-Then open **`http://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `http://localhost:8080/style.css`. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
+Then open **`http://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `http://localhost:8080/css/style.css`. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
 
 To see the exact request and response, use `curl`:
 
@@ -437,7 +437,7 @@ File serving and path traversal, with `curl` (`--path-as-is` stops curl from rem
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/                          # 200
-curl -sI http://localhost:8080/style.css | grep -i content-type                        # text/css
+curl -sI http://localhost:8080/css/style.css | grep -i content-type                    # text/css
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/index.html?v=2            # 200 (query ignored)
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/nope.html                 # 404
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/.git/config               # 404
