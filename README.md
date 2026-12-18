@@ -22,7 +22,6 @@ The server parses HTTP/1.1 requests, decodes the target, and serves files from a
   - [The `net` library](#the-net-library)
   - [The `http` library](#the-http-library)
   - [The `files` library](#the-files-library)
-  - [The client](#the-client)
 - [Supported HTTP subset](#supported-http-subset)
   - [Request validation](#request-validation)
 - [Serving files](#serving-files)
@@ -113,8 +112,6 @@ cpp-https-server/
 │   └── results/              # raw wrk output, one folder per run
 ├── docs/
 │   └── benchmarks.md         # benchmark results and observations
-├── examples/
-│   └── client.cpp            # the minimal TCP client from stage 1, kept for reference
 ├── include/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 │   ├── net.h                 # socket functions, ReadError
@@ -239,10 +236,6 @@ Parsing works on `std::string_view`, so nothing is copied until a part is known 
 | `read_file(path)` | Reads the whole file in binary mode |
 | `get_content_type(path)` | `Content-Type` from the file extension |
 
-### The client
-
-`examples/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It is kept for reference; testing uses `curl`, a browser and `nc`.
-
 ## Supported HTTP subset
 
 The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110), [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)), suited to a static file server.
@@ -358,9 +351,9 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `net`, `http` and `files` libraries and the two programs `build/server` and `build/client`. The server links all three libraries.
+This builds the `net`, `http` and `files` libraries and the server program `build/server`, which links all three libraries.
 
-The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the libraries and both programs. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
+The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the libraries and the server. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
 
 For a fast build without sanitizers, for example for benchmarks, use a separate folder:
 
