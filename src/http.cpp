@@ -366,10 +366,7 @@ std::expected<std::string,RequestParseError> decode_target(std::string_view raw_
 
     std::string_view new_target;
     std::size_t new_end=raw_target.find('?');
-    if(new_end!=std::string_view::npos)
-    {
-        return std::unexpected(RequestParseError::BadTarget);
-    }
+    
     new_target=raw_target.substr(0,new_end);
 
 
@@ -379,6 +376,10 @@ std::expected<std::string,RequestParseError> decode_target(std::string_view raw_
     {
         if(new_target[i]=='%')
         {
+            if(i+2>=new_target.size())
+            {
+                return std::unexpected(RequestParseError::BadTarget);
+            }
             if(hexMap.find(new_target[i+1])!=hexMap.end()&&hexMap.find(new_target[i+2])!=hexMap.end())
             {
                 int value=hexMap.at(new_target[i+1])*16+hexMap.at(new_target[i+2]);
@@ -520,7 +521,7 @@ Status status_for(RequestParseError e)
     return {500,"Internal Server Error"};
 }
 
-std::string build_response(const Response& r,bool include_body)
+std::string build_response(const Response& r,bool include_body,bool keep_alive)
 {
     std::string response="HTTP/1.1 "+std::to_string(r.status_code)+" ";
     response+=r.reason;
@@ -534,7 +535,14 @@ std::string build_response(const Response& r,bool include_body)
     }
     //default headers
     response += "Content-Length: " + std::to_string(r.body.size()) + "\r\n";
-    response += "Connection: close\r\n";
+    if(keep_alive)
+    {
+        response+="Connection: keep-alive\r\n";
+    }
+    else
+    {
+        response += "Connection: close\r\n";
+    }
     response += "\r\n";
     if(include_body)
     {
@@ -555,4 +563,30 @@ Response error_response(int code, std::string_view reason)
     r.body = "<h1>" + std::to_string(code) + " " + std::string(reason) + "</h1>";
     return r;
     
+}
+
+
+bool wants_keep_alive(const Request& req)
+{
+    std::string type;
+    for(const auto& val:req.headers)
+    {
+        if(val.name=="connection")
+        {
+            type=val.value;
+        }
+    }
+    for(auto& c:type)
+    {
+        c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if(req.http_ver==HttpVersion::Http11&&type=="close")
+    {
+        return false;
+    }
+    if(req.http_ver==HttpVersion::Http10&&type!="keep-alive")
+    {
+        return false;
+    }
+    return true;
 }

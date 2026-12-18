@@ -97,8 +97,11 @@ std::expected<Request,RequestParseError> parse_request(std::string_view raw);//c
 
 Status status_for(RequestParseError e);
 
-std::string build_response(const Response& response,bool include_body=true);
+std::string build_response(const Response& response,bool include_body=true,bool keep_alive=false);
 
 
 Response error_response(int code, std::string_view reason);   // or take a Status
 //returns a Response object to every possible error 
+
+
+bool wants_keep_alive(const Request& req);

@@ -14,6 +14,21 @@
 
 #include "thread_pool.h"
 
+bool send_response(const FileDescriptor& fd,const Response& r,bool include_body,bool keep_alive)
+{
+    std::string response =build_response(r,include_body,keep_alive);
+    if(auto s=send_all(fd.get(),response.data(),response.size());!s)
+    {
+        //a client hanging up mid-response is normal, not an error worth logging
+        if(s.error()!=EPIPE&&s.error()!=ECONNRESET)
+        {
+            std::cerr<<"Send: "<<std::strerror(s.error())<<"\n";
+        }
+        return false;
+    }
+    return true;
+}
+
 
 Response file_error_response(FileError e)
 {
@@ -30,87 +45,77 @@ Response file_error_response(FileError e)
 }
 void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& root)
 {
-    auto raw=read_request(new_fd);
-    if(!raw)
+    while(true)
     {
-        switch(raw.error().kind)
+        auto raw=read_request(new_fd);
+        if(!raw)
         {
-            case Closed:
-                return;
-            case TooLarge:
+            switch(raw.error().kind)
             {
-                std::string response=build_response(error_response(431, "Request Header Fields Too Large"));
-                if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
-                {
-                    std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+                case Closed:
                     return;
-                }
-                return;
+                case TooLarge:
+                    send_response(new_fd,error_response(431,"Request Header Fields Too Large"),true,false);
+                    return;
+                case RecvFailed:
+                    std::cerr<<"Recv: "<<std::strerror(raw.error().err)<<"\n";
+                    return;
+                default:
+                    return;
             }
-            case RecvFailed:
-                std::cerr<<"Recv: "<<std::strerror(raw.error().err)<<"\n";
-                return;
-            default:
-                return;
         }
-    }
 
-    auto req=parse_request(*raw);
-    if(!req)
-    {
-        Status s=status_for(req.error());
-        std::string response=build_response(error_response(s.code,s.reason));
-        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        auto req=parse_request(*raw);
+        if(!req)
         {
-            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            Status s=status_for(req.error());
+            send_response(new_fd,error_response(s.code,s.reason),true,false);
             return;
         }
-        return;  
-    }
-    //check if the method is supported->
-    if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
-    {
-        Status s{501,"Not Implemented"};
-        std::string response=build_response(error_response(s.code,s.reason));
-        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+
+        //check if the method is supported->
+        if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
         {
-            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            Status s{501,"Not Implemented"};
+            send_response(new_fd,error_response(s.code,s.reason),true,false);
             return;
         }
-        return;
-    }
-    auto resolved_path=resolve_path(root,req->path);
-    if(!resolved_path)
-    {
-        std::string response=build_response(file_error_response(resolved_path.error()));
-        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+
+        //bytes after the end of this request = client is pipelining -> answer this one and close
+        bool pipelined=raw->size()>raw->find("\r\n\r\n")+4;
+        bool keep_alive=wants_keep_alive(*req)&&!pipelined;
+        bool include_body=req->method!=RequestMethod::Head;
+
+        //404/403/500 are normal answers: build the response, send once at the bottom
+        Response response{};
+        auto resolved_path=resolve_path(root,req->path);
+        if(!resolved_path)
         {
-            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
+            response=file_error_response(resolved_path.error());
+        }
+        else
+        {
+            auto file_body=read_file(*resolved_path);
+            if(!file_body)
+            {
+                response=file_error_response(file_body.error());
+            }
+            else
+            {
+                response.body=std::move(*file_body);
+                response.headers.push_back({"Content-Type",std::string{get_content_type(resolved_path->string())}});
+            }
+        }
+
+        if(!send_response(new_fd,response,include_body,keep_alive))
+        {
             return;
         }
-        return;
-    }
-    auto file_body=read_file(*resolved_path);
-    if(!file_body)
-    {
-        std::string response=build_response(file_error_response(file_body.error()));
-        if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
+        if(!keep_alive)
         {
-            std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
             return;
         }
-        return;
-    }
-    
-    //All checks passed for now : 
-    Response temp{};
-    temp.body=std::move(*file_body);
-    temp.headers.push_back({"Content-Type", std::string{get_content_type(resolved_path->string())}});
-    std::string response=build_response(temp, req->method != RequestMethod::Head);
-    if(auto r=send_all(new_fd.get(),response.data(),response.size());!r)
-    {
-        std::cerr<<"Send: "<<std::strerror(r.error())<<"\n";
-        return;
+        //keep-alive: loop and wait for the next request on the same connection
     }
 }
 
@@ -122,7 +127,7 @@ const char* get_option(int argc,char* argv[],std::string_view name)
         {
             return argv[i+1];
         }
-        
+
     }
     return nullptr;
 }
@@ -136,25 +141,25 @@ int main(int argc,char* argv[])
     if (auto r = get_option(argc, argv, "--root"))    root = r;
     if (auto t = get_option(argc, argv, "--threads")) threads = std::atoi(t);
 
-    if (threads == 0||threads<1||threads>1024)
+    if (threads<1||threads>1024)
     {
         std::cerr << "Invalid --threads value\n";
         return 1;
     }
 
-
+    std::filesystem::path root_arg = root;//what the user typed, for the error message
     std::error_code ec;
     root = std::filesystem::canonical(root, ec);
     if (ec || !std::filesystem::is_directory(root, ec))
     {
-        std::cerr << "Document root not found: "  <<"\n";
+        std::cerr << "Document root not found: " << root_arg.string() << "\n";
         return 1;
     }
 
-    
+
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
     struct addrinfo hints{};
-   
+
     struct sockaddr_storage their_addr;
     socklen_t addr_size;
 
@@ -180,7 +185,7 @@ int main(int argc,char* argv[])
     }
     FileDescriptor sockfd=std::move(*listener);
 
-    //everything finalized create the thread pool : 
+    //everything finalized create the thread pool :
 
     ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root](const FileDescriptor& fd){
         handle_client(fd,root);
@@ -195,24 +200,23 @@ int main(int argc,char* argv[])
 
         if (raw == -1)
         {
-        int err = errno;                                   
+        int err = errno;
         std::cerr << "accept: " << std::strerror(err) << "\n";
         continue;
         }
-        FileDescriptor new_fd{raw};                            
+        FileDescriptor new_fd{raw};
         auto t=set_receive_timeout(new_fd,5);
         if(!t)
         {
             int err=t.error();
-            std::cerr<<"timout: "<<std::strerror(err)<<"\n";
+            std::cerr<<"timeout: "<<std::strerror(err)<<"\n";
             continue;
         }
         inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
         std::cout<<"Server got connection from : "<<s<<"\n";
         thread_pool.submit(std::move(new_fd));
-        
+
     }
-    
+
     return 0;
 }
-
