@@ -23,7 +23,7 @@
 - Each combination run 3 times; the median is reported
 - Test files (random bytes, in `www/bench/`, not committed): `1k.bin` (1 KiB), `100k.bin` (100 KiB), `10m.bin` (10 MiB)
 - Connection counts: 1, 10, 50, 100
-- Note: the server sends `Connection: close`, so wrk opens a new TCP connection for every request
+- Note: until keep-alive was added in stage 7, the server sends `Connection: close`, so wrk opens a new TCP connection for every request
 
 ## How to run
 

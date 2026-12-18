@@ -64,3 +64,9 @@ void ThreadPool::submit(FileDescriptor fd)
     }
     m_cv.notify_one();
 }
+
+bool ThreadPool::has_waiting() const
+{
+    std::lock_guard<std::mutex> lock(m_queue_mutex);
+    return !m_queue.empty();
+}

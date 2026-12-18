@@ -13,7 +13,7 @@ class ThreadPool
     private:
         std::vector<std::thread>m_threads;
         std::queue<FileDescriptor>m_queue;
-        std::mutex m_queue_mutex;
+        mutable std::mutex m_queue_mutex;
         std::condition_variable m_cv;
         std::function<void(const FileDescriptor&)> m_handler;
         bool m_stop=false;
@@ -27,5 +27,7 @@ class ThreadPool
         ThreadPool& operator=(const ThreadPool&) = delete;
 
         void submit(FileDescriptor fd);
+
+        bool has_waiting() const;//true if connections are waiting in the queue for a worker
 
 };

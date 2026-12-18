@@ -14,6 +14,9 @@
 
 #include "thread_pool.h"
 
+constexpr int first_request_timeout=5;//seconds to wait for the first request on a new connection
+constexpr int keep_alive_timeout=2;//seconds to wait for the next request on a keep-alive connection
+
 bool send_response(const FileDescriptor& fd,const Response& r,bool include_body,bool keep_alive)
 {
     std::string response =build_response(r,include_body,keep_alive);
@@ -43,8 +46,9 @@ Response file_error_response(FileError e)
     }
     return error_response(500, "Internal Server Error");
 }
-void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& root)
+void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool)
 {
+    bool timeout_shortened=false;
     while(true)
     {
         auto raw=read_request(new_fd);
@@ -83,7 +87,8 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
 
         //bytes after the end of this request = client is pipelining -> answer this one and close
         bool pipelined=raw->size()>raw->find("\r\n\r\n")+4;
-        bool keep_alive=wants_keep_alive(*req)&&!pipelined;
+        //other clients waiting for a worker -> answer this one and close, so the worker moves on
+        bool keep_alive=wants_keep_alive(*req)&&!pipelined&&!pool.has_waiting();
         bool include_body=req->method!=RequestMethod::Head;
 
         //404/403/500 are normal answers: build the response, send once at the bottom
@@ -114,6 +119,15 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
         if(!keep_alive)
         {
             return;
+        }
+        //between requests an idle connection gets a shorter timeout than the first request
+        if(!timeout_shortened)
+        {
+            if(!set_receive_timeout(new_fd,keep_alive_timeout))
+            {
+                return;
+            }
+            timeout_shortened=true;
         }
         //keep-alive: loop and wait for the next request on the same connection
     }
@@ -187,8 +201,10 @@ int main(int argc,char* argv[])
 
     //everything finalized create the thread pool :
 
-    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root](const FileDescriptor& fd){
-        handle_client(fd,root);
+    //the handler refers to the pool it belongs to. this is safe: workers only run the handler for a
+    //submitted connection, and submit() is called after the constructor has finished
+    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root,&thread_pool](const FileDescriptor& fd){
+        handle_client(fd,root,thread_pool);
     });
 
     std::cout << "Serving " << root.string() << " with " << threads << " threads on http://localhost:8080\n";
@@ -205,7 +221,7 @@ int main(int argc,char* argv[])
         continue;
         }
         FileDescriptor new_fd{raw};
-        auto t=set_receive_timeout(new_fd,5);
+        auto t=set_receive_timeout(new_fd,first_request_timeout);
         if(!t)
         {
             int err=t.error();

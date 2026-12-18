@@ -335,7 +335,7 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ## Current limitations
 
-- Each worker stays with one connection until it ends, so if every worker is busy with keep-alive, slow or idle clients, new clients wait in the queue. A keep-alive client that keeps sending holds its worker for as long as it likes; an idle one holds it for up to 5 s. More workers (`--threads`) raise this limit.
+- Each worker stays with one connection until it ends. To limit how long other clients wait, an idle keep-alive connection is closed after 2 s between requests (the first request still gets 5 s), and when other connections are waiting in the queue, the server answers the current request with `Connection: close` so the worker moves on. A waiting client can still wait up to 2 s for an idle connection to time out, and slow clients still hold a worker. More workers (`--threads`) raise this limit.
 - The connection queue has no size limit.
 - All connections are accepted by the main thread; for small files this single acceptor is now the main limit on throughput.
 - Each file is read whole into memory before sending; very large files would use a lot of memory (`sendfile()` would avoid this).
