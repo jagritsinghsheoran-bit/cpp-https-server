@@ -1,11 +1,10 @@
 #include <iostream>
 #include <cstring>
 #include <unistd.h>
-
-
-
+#include <thread>
 #include <cerrno>
 #include <memory>
+#include <cstdlib>
 
 #include "http.h"
 
@@ -13,6 +12,7 @@
 
 #include "file_service.h"
 
+#include "thread_pool.h"
 
 
 Response file_error_response(FileError e)
@@ -113,28 +113,46 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
         return;
     }
 }
+
+const char* get_option(int argc,char* argv[],std::string_view name)
+{
+    for(int i=1;i+1<argc;++i)
+    {
+        if(argv[i]==name)
+        {
+            return argv[i+1];
+        }
+        
+    }
+    return nullptr;
+}
 int main(int argc,char* argv[])
 {
     std::filesystem::path root = "www";
+    int threads = std::thread::hardware_concurrency();
 
-    if (argc == 3 && argv[1] == std::string_view{"--root"})
-        root = argv[2];
-    else if (argc != 1)
+    if (threads == 0) threads = 4;
+
+    if (auto r = get_option(argc, argv, "--root"))    root = r;
+    if (auto t = get_option(argc, argv, "--threads")) threads = std::atoi(t);
+
+    if (threads == 0||threads<1||threads>1024)
     {
-        std::cerr << "Usage: " << argv[0] << " [--root DIR]\n";
+        std::cerr << "Invalid --threads value\n";
         return 1;
     }
+
 
     std::error_code ec;
     root = std::filesystem::canonical(root, ec);
     if (ec || !std::filesystem::is_directory(root, ec))
     {
-        std::cerr << "Document root not found: " << (argc == 3 ? argv[2] : "www") << "\n";
+        std::cerr << "Document root not found: "  <<"\n";
         return 1;
     }
 
+    
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
-
     struct addrinfo hints{};
    
     struct sockaddr_storage their_addr;
@@ -162,8 +180,14 @@ int main(int argc,char* argv[])
     }
     FileDescriptor sockfd=std::move(*listener);
 
-    std::cout << "Serving " << root.string() << " on http://localhost:8080\n";
-    
+    //everything finalized create the thread pool : 
+
+    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root](const FileDescriptor& fd){
+        handle_client(fd,root);
+    });
+
+    std::cout << "Serving " << root.string() << " with " << threads << " threads on http://localhost:8080\n";
+
     while(true)
     {
         addr_size=sizeof(their_addr);
@@ -183,13 +207,10 @@ int main(int argc,char* argv[])
             std::cerr<<"timout: "<<std::strerror(err)<<"\n";
             continue;
         }
-        
         inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
         std::cout<<"Server got connection from : "<<s<<"\n";
-
-        handle_client(new_fd,root);
+        thread_pool.submit(std::move(new_fd));
         
-        std::cout<<"Client Closed Connection ! \n";
     }
     
     return 0;

@@ -12,14 +12,16 @@ endif()
 
 set(SANITIZER_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer)
 
+find_package(Threads REQUIRED)
+
 # libraries
 add_library(net src/net.cpp src/FileDescriptor.cpp)
 add_library(http src/http.cpp)
 add_library(files src/file_service.cpp)
 
 # executables
-add_executable(server src/server.cpp)
-target_link_libraries(server PRIVATE net http files)
+add_executable(server src/server.cpp src/thread_pool.cpp)
+target_link_libraries(server PRIVATE net http files Threads::Threads)
 
 add_executable(client src/client.cpp)
 
