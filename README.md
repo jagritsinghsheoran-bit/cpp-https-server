@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 7 in progress: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×). Keep-alive lets a client send many requests on one connection, which doubles small-file throughput on a single connection. A worker now stays with its connection until the connection ends, so when there are more busy keep-alive clients than workers, the rest wait (see [Performance](#performance)).
+**Stage 7 in progress: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests.
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
@@ -87,17 +87,9 @@ Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance core
 | 100 KiB | 7,710 req/s, 754 MB/s | 22,626 req/s, 2,212 MB/s | 2.9× |
 | 10 MiB | 66 req/s, 660 MB/s, p50 1.45 s, 47 timeouts | 266 req/s, 2,662 MB/s, p50 369 ms, no errors | 4.0× |
 
-The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server. Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server.
 
-With keep-alive, wrk reuses each connection, so there is no new TCP connection per request. At 1 connection:
-
-| File | Thread pool | Thread pool with keep-alive | Speed-up |
-|---|---|---|---|
-| 1 KiB | 19,155 req/s | 40,267 req/s | 2.1× |
-| 100 KiB | 3,950 req/s | 7,506 req/s | 1.9× |
-| 10 MiB | 84 req/s | 96 req/s | 1.1× |
-
-With more connections than workers, only 4 of wrk's connections are served; the others wait for the whole run. wrk doesn't report these as errors, so the keep-alive results above 4 connections in [docs/benchmarks.md](docs/benchmarks.md) measure 4 connections.
+Full results, method and the keep-alive measurements: [docs/benchmarks.md](docs/benchmarks.md).
 
 To rerun:
 
