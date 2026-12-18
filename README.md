@@ -398,54 +398,30 @@ Lines starting with `>` are the request curl sent; lines starting with `<` are t
 
 ### Testing by hand
 
-Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`; `| head -1` prints just the status line):
+Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`; `| head -1` prints just the status line). `--path-as-is` stops curl from removing the `..` itself before sending.
 
 ```sh
-# valid requests → 200
-printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
-printf 'GET / HTTP/1.1\r\nhOsT: x\r\n\r\n'             | nc -N localhost 8080 | head -1
-printf 'GET / HTTP/1.0\r\n\r\n'                        | nc -N localhost 8080 | head -1
+# 200: valid request
+printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080 | head -1
 
-# request line → 501, 400, 505
-printf 'get / HTTP/1.1\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
-printf 'GET  / HTTP/1.1\r\nHost: x\r\n\r\n'            | nc -N localhost 8080 | head -1
-printf 'GET / HTTP/2.0\r\nHost: x\r\n\r\n'             | nc -N localhost 8080 | head -1
+# 501: lowercase method
+printf 'get / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080 | head -1
 
-# headers → 400
-printf 'GET / HTTP/1.1\r\n\r\n'                        | nc -N localhost 8080 | head -1
-printf 'GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n'  | nc -N localhost 8080 | head -1
-printf 'GET / HTTP/1.1\r\nHost : x\r\n\r\n'            | nc -N localhost 8080 | head -1
+# headers only
+curl -I http://localhost:8080/css/style.css
 
-# methods → 501
-printf 'DELETE / HTTP/1.1\r\nHost: x\r\n\r\n'          | nc -N localhost 8080 | head -1
+# 404: missing file
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/nope.html
 
-# request split into two pieces → still 200
-(printf 'GET / HT'; sleep 1; printf 'TP/1.1\r\nHost: x\r\n\r\n') | nc -N localhost 8080 | head -1
+# 403: path traversal
+curl -s -o /dev/null -w '%{http_code}\n' --path-as-is \
+  http://localhost:8080/../CMakeLists.txt
 
-# headers that never end → 431 at 8 KiB
-head -c 20000 /dev/zero | tr '\0' 'a' | nc -N localhost 8080 | head -1
+# idle connection: send nothing, the server closes it after 5 s
+nc localhost 8080
 ```
 
-File serving and path traversal, with `curl` (`--path-as-is` stops curl from removing `..` itself before sending; `-o /dev/null -w` prints just the status code):
-
-```sh
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/                          # 200
-curl -sI http://localhost:8080/css/style.css | grep -i content-type                    # text/css
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/index.html?v=2            # 200 (query ignored)
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/nope.html                 # 404
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/.git/config               # 404
-curl -s -o /dev/null -w '%{http_code}\n' --path-as-is http://localhost:8080/../CMakeLists.txt  # 403
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%2e%2e/CMakeLists.txt     # 403
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/%zz                       # 400
-```
-
-Receive timeout: connect and send nothing.
-
-```sh
-nc localhost 8080                     # the server logs "Client Closed Connection" after 5 s
-# while that nc is still open, in another terminal:
-time curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/   # 200 within ~5 s
-```
+The same pattern works for any request: change the request line or headers to try the other status codes (`400`, `431`, `505`), listed in [Status codes](#status-codes).
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
 
