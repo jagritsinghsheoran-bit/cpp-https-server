@@ -27,3 +27,6 @@ compile_commands.json
 *~
 www/bench/
 build-*/
+
+# clangd index
+.cache/

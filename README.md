@@ -10,6 +10,53 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
+## Contents
+
+- [Quick start](#quick-start)
+- [Features](#features)
+- [Performance](#performance)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Code structure](#code-structure)
+  - [The thread pool](#the-thread-pool)
+  - [The `net` library](#the-net-library)
+  - [The `http` library](#the-http-library)
+  - [The `files` library](#the-files-library)
+  - [The client](#the-client)
+- [Supported HTTP subset](#supported-http-subset)
+  - [Request validation](#request-validation)
+- [Serving files](#serving-files)
+  - [Status codes](#status-codes)
+- [Error handling](#error-handling)
+- [Current limitations](#current-limitations)
+- [Requirements](#requirements)
+- [Build](#build)
+- [Run](#run)
+  - [Testing by hand](#testing-by-hand)
+- [Credits](#credits)
+- [References](#references)
+
+## Quick start
+
+Build, from the repository root:
+
+```sh
+cmake -S . -B build
+cmake --build build
+```
+
+Run:
+
+```sh
+./build/server                          # serves ./www
+./build/server --root path/to/site      # serves another folder
+./build/server --threads 8              # 8 worker threads
+```
+
+Then open **`http://localhost:8080`** in a browser. Details are in [Build](#build) and [Run](#run).
+
+## Features
+
 The server:
 
 - checks the document root once at startup (it must exist and be a directory) and prints what it is serving and with how many threads
@@ -29,6 +76,172 @@ The server:
 - builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and `Connection: close`; the connection is closed after each response
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
+
+## Performance
+
+Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance cores with 2 threads each, 4 efficiency cores), `Connection: close`, 100 connections. Median of 3 runs of 30 s each.
+
+| File | Single-threaded (stage 6) | Thread pool, 4 workers (stage 7) | Speed-up |
+|---|---|---|---|
+| 1 KiB | 45,349 req/s, p50 2.18 ms | 94,276 req/s, p50 0.43 ms | 2.1× |
+| 100 KiB | 7,710 req/s, 754 MB/s | 22,626 req/s, 2,212 MB/s | 2.9× |
+| 10 MiB | 66 req/s, 660 MB/s, p50 1.45 s, 47 timeouts | 266 req/s, 2,662 MB/s, p50 369 ms, no errors | 4.0× |
+
+The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server. Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+
+To rerun:
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release
+taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null   # terminal 1: one thread per performance core
+./bench/run.sh <label>                                              # terminal 2, about 18 minutes; wrk runs on CPUs 8-11
+python3 bench/summarize.py bench/results/<label>
+```
+
+The test files are random bytes in `www/bench/` (not committed): `1k.bin`, `100k.bin` and `10m.bin`.
+
+## Project structure
+
+```
+cpp-https-server/
+├── CMakeLists.txt
+├── LICENSE
+├── README.md
+├── bench/
+│   ├── run.sh                # runs the wrk benchmark grid
+│   ├── summarize.py          # turns wrk output into tables
+│   └── results/              # raw wrk output, one folder per run
+├── docs/
+│   └── benchmarks.md         # benchmark results and observations
+├── examples/
+│   └── client.cpp            # the minimal TCP client from stage 1, kept for reference
+├── include/
+│   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
+│   ├── net.h                 # socket functions, ReadError
+│   ├── http.h                # Request, Response, methods, versions, parse errors
+│   ├── file_service.h        # FileError, path resolution, file reading
+│   └── thread_pool.h         # ThreadPool: worker threads and connection queue
+├── src/
+│   ├── server.cpp            # HTTP server: main(), handle_client(), option parsing
+│   ├── net.cpp               # socket code (net library)
+│   ├── FileDescriptor.cpp    # (net library)
+│   ├── http.cpp              # request parser, response builder (http library)
+│   ├── file_service.cpp      # files library
+│   └── thread_pool.cpp       # thread pool
+└── www/                      # document root: the files the server serves
+    ├── index.html
+    ├── about.html
+    ├── hello world.html
+    ├── css/, img/
+    ├── docs/
+    ├── files/
+    └── bench/                # benchmark test files (not committed)
+```
+
+`www/` is a demo site whose files also exercise the server: `hello world.html` (a space in the name, to test percent-decoding), `files/` (different `Content-Type`s, including an unknown one), and `docs/` (a directory served through its `index.html`).
+
+## Roadmap
+
+- [x] **0. Tooling**: AddressSanitizer and UndefinedBehaviorSanitizer in Debug builds
+- [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
+- [x] **2. Robust I/O**: echo server, `SO_REUSEADDR`, `MSG_NOSIGNAL`, `send_all()` for partial sends, per-client error handling
+- [x] **3. C++ resource and error handling**: `FileDescriptor` RAII class, `std::unique_ptr` for the `getaddrinfo()` result, setup moved out of `main()`, `std::expected` error handling
+- [x] **4. HTTP/1.1 subset**
+  - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
+  - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
+  - [x] Parse the request line, in a separate `http` library with no socket code
+  - [x] Use the parser in the server: `400`, `501` and `505` for invalid requests
+  - [x] `404 Not Found` for unknown targets; `HEAD` without a body
+  - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
+  - [x] Socket code moved out of `server.cpp` into a `net` library
+- [x] **5. Static file serving**
+  - [x] Percent-decode the target and drop the query string
+  - [x] `Response` struct, `build_response()` and HTML error pages
+  - [x] `files` library: map paths into `www/`, block path traversal and hidden files, `index.html` for directories
+  - [x] Read files in binary mode; `Content-Type` from the extension; `403`, `404` and `500` for file errors
+  - [x] `--root` option; the document root is checked once at startup
+  - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
+- [x] **6. Baseline benchmark**: single-threaded throughput and latency with `wrk`; listen backlog raised to `SOMAXCONN`
+- [ ] **7. Concurrency**
+  - [x] Thread pool: worker threads, a mutex-protected connection queue, a condition variable for idle workers
+  - [x] `--threads` option; the default follows the machine's hardware threads
+  - [x] Benchmarked against the single-threaded baseline
+  - [ ] Keep-alive: several requests per connection
+- [ ] **8. TLS/HTTPS**: OpenSSL on the thread-pool server, with certificates from `mkcert` locally and Let's Encrypt in production; benchmarked with and without TLS
+- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option)
+- [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
+
+Stretch goals: parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support, TLS on the `epoll` version.
+
+## Code structure
+
+The code is split into three libraries, a thread pool and the server program:
+
+```
+server.cpp   main(), handle_client()                  ← what the server does
+   ├── ThreadPool  worker threads, connection queue   ← who does the work
+   ├── net    sockets: listening, sending, receiving  ← how bytes move
+   ├── http   request parsing, response building      ← what the bytes mean
+   └── files  path resolution, file reading           ← where the content comes from
+```
+
+`main()` accepts connections and submits each one to the thread pool. A worker thread runs `handle_client()`, which asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
+
+### The thread pool
+
+`include/thread_pool.h` and `src/thread_pool.cpp` hold a fixed-size pool of worker threads around a queue of connections.
+
+| Member | Job |
+|---|---|
+| `ThreadPool(count, handler)` | Starts `count` worker threads; `handler` is the function each worker runs for a connection (in the server: `handle_client()` with the document root) |
+| `submit(fd)` | Moves a connection into the queue and wakes one sleeping worker |
+| `~ThreadPool()` | Sets the stop flag, wakes all workers, lets them finish the queued connections, and joins them |
+
+The queue holds `FileDescriptor`s, which are move-only, so each connection is owned by exactly one worker and is closed automatically when the worker is done with it. One `std::mutex` protects the queue and the stop flag; it is held only to push or pop, never while a request is being handled. Idle workers sleep on a `std::condition_variable` instead of polling. The pool knows nothing about HTTP: it only calls the handler it was given.
+
+### The `net` library
+
+`include/net.h`, `src/net.cpp` and the `FileDescriptor` class hold all socket code.
+
+| Function | Job |
+|---|---|
+| `call_getaddrinfo()` | Resolves the bind address |
+| `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
+| `read_request()` | Receives until the end of the headers, with the 8 KiB limit |
+| `recv_some()`, `send_all()` | One `recv()`; a `send()` loop that handles partial sends |
+| `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a `recv()` that waits too long fails with `EAGAIN` |
+| `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
+
+### The `http` library
+
+`include/http.h` and `src/http.cpp` hold all HTTP parsing and response building, with no socket code, so the HTTP logic stays separate from how bytes move.
+
+| Function | Job |
+|---|---|
+| `parse_request(raw)` | Entry point: splits off the request line and the header block, then checks `Host` |
+| `parse_request_line(line)` | Validates the request line and returns method, target and version |
+| `parse_request_headers(block)` | Splits the header block into lines |
+| `parse_request_header(line)` | Validates one header line and returns its lowercase name and trimmed value |
+| `decode_target(target)` | Removes the query string and percent-decodes the target into a path |
+| `status_for(error)` | Maps a parse error to its status code and reason phrase |
+| `build_response(response, include_body)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD` |
+| `error_response(code, reason)` | A small HTML error page with `Content-Type` and `Cache-Control: no-store` |
+
+Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
+
+### The `files` library
+
+`include/file_service.h` and `src/file_service.cpp` hold everything that touches the filesystem.
+
+| Function | Job |
+|---|---|
+| `resolve_path(root, path)` | Maps a request path to a file inside the root, or refuses (see [Serving files](#serving-files)) |
+| `read_file(path)` | Reads the whole file in binary mode |
+| `get_content_type(path)` | `Content-Type` from the file extension |
+
+### The client
+
+`examples/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It is kept for reference; testing uses `curl`, a browser and `nc`.
 
 ## Supported HTTP subset
 
@@ -97,73 +310,7 @@ Every filesystem call uses the `std::error_code` overload, so a problem such as 
 
 `HEAD` requests get the same status line and headers as `GET`, including the same `Content-Length`, but no body.
 
-## Code structure
-
-The code is split into three libraries, a thread pool and the server program:
-
-```
-server.cpp   main(), handle_client()                  ← what the server does
-   ├── ThreadPool  worker threads, connection queue   ← who does the work
-   ├── net    sockets: listening, sending, receiving  ← how bytes move
-   ├── http   request parsing, response building      ← what the bytes mean
-   └── files  path resolution, file reading           ← where the content comes from
-```
-
-`main()` accepts connections and submits each one to the thread pool. A worker thread runs `handle_client()`, which asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
-
-### The thread pool
-
-`include/thread_pool.h` and `src/thread_pool.cpp` hold a fixed-size pool of worker threads around a queue of connections.
-
-| Member | Job |
-|---|---|
-| `ThreadPool(count, handler)` | Starts `count` worker threads; `handler` is the function each worker runs for a connection (in the server: `handle_client()` with the document root) |
-| `submit(fd)` | Moves a connection into the queue and wakes one sleeping worker |
-| `~ThreadPool()` | Sets the stop flag, wakes all workers, lets them finish the queued connections, and joins them |
-
-The queue holds `FileDescriptor`s, which are move-only, so each connection is owned by exactly one worker and is closed automatically when the worker is done with it. One `std::mutex` protects the queue and the stop flag; it is held only to push or pop, never while a request is being handled. Idle workers sleep on a `std::condition_variable` instead of polling. The pool knows nothing about HTTP: it only calls the handler it was given.
-
-### The `net` library
-
-`include/net.h`, `src/net.cpp` and the `FileDescriptor` class hold all socket code.
-
-| Function | Job |
-|---|---|
-| `call_getaddrinfo()` | Resolves the bind address |
-| `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
-| `read_request()` | Receives until the end of the headers, with the 8 KiB limit |
-| `recv_some()`, `send_all()` | One `recv()`; a `send()` loop that handles partial sends |
-| `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a `recv()` that waits too long fails with `EAGAIN` |
-| `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
-
-### The `http` library
-
-`include/http.h` and `src/http.cpp` hold all HTTP parsing and response building, with no socket code, so the HTTP logic stays separate from how bytes move.
-
-| Function | Job |
-|---|---|
-| `parse_request(raw)` | Entry point: splits off the request line and the header block, then checks `Host` |
-| `parse_request_line(line)` | Validates the request line and returns method, target and version |
-| `parse_request_headers(block)` | Splits the header block into lines |
-| `parse_request_header(line)` | Validates one header line and returns its lowercase name and trimmed value |
-| `decode_target(target)` | Removes the query string and percent-decodes the target into a path |
-| `status_for(error)` | Maps a parse error to its status code and reason phrase |
-| `build_response(response, include_body)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD` |
-| `error_response(code, reason)` | A small HTML error page with `Content-Type` and `Cache-Control: no-store` |
-
-Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
-
-### The `files` library
-
-`include/file_service.h` and `src/file_service.cpp` hold everything that touches the filesystem.
-
-| Function | Job |
-|---|---|
-| `resolve_path(root, path)` | Maps a request path to a file inside the root, or refuses (see [Serving files](#serving-files)) |
-| `read_file(path)` | Reads the whole file in binary mode |
-| `get_content_type(path)` | `Content-Type` from the file extension |
-
-### Error handling
+## Error handling
 
 Functions that can fail return `std::expected` instead of `-1`:
 
@@ -181,11 +328,7 @@ Functions that can fail return `std::expected` instead of `-1`:
 
 Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
 
-### The client
-
-`src/client.cpp` is the stage 1 client: it connects to `localhost:8080` and prints the first data it receives. It is kept for reference; testing uses `curl`, a browser and `nc`.
-
-### Current limitations
+## Current limitations
 
 - Each worker handles one connection at a time, so if every worker is busy with slow or idle clients, new clients wait in the queue (up to the 5-second timeout). More workers (`--threads`) raise this limit.
 - The connection queue has no size limit.
@@ -312,93 +455,6 @@ time curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/   # 200 wit
 ```
 
 Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
-
-## Performance
-
-Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance cores with 2 threads each, 4 efficiency cores), `Connection: close`, 100 connections. Median of 3 runs of 30 s each.
-
-| File | Single-threaded (stage 6) | Thread pool, 4 workers (stage 7) | Speed-up |
-|---|---|---|---|
-| 1 KiB | 45,349 req/s, p50 2.18 ms | 94,276 req/s, p50 0.43 ms | 2.1× |
-| 100 KiB | 7,710 req/s, 754 MB/s | 22,626 req/s, 2,212 MB/s | 2.9× |
-| 10 MiB | 66 req/s, 660 MB/s, p50 1.45 s, 47 timeouts | 266 req/s, 2,662 MB/s, p50 369 ms, no errors | 4.0× |
-
-The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server. Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
-
-To rerun:
-
-```sh
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release
-taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null   # terminal 1: one thread per performance core
-./bench/run.sh <label>                                              # terminal 2, about 18 minutes; wrk runs on CPUs 8-11
-python3 bench/summarize.py bench/results/<label>
-```
-
-The test files are random bytes in `www/bench/` (not committed): `1k.bin`, `100k.bin` and `10m.bin`.
-
-## Project structure
-
-```
-cpp-https-server/
-├── CMakeLists.txt
-├── README.md
-├── bench/
-│   ├── run.sh                # runs the wrk benchmark grid
-│   ├── summarize.py          # turns wrk output into tables
-│   └── results/              # raw wrk output, one folder per run
-├── docs/
-│   └── benchmarks.md         # benchmark results and observations
-├── include/
-│   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
-│   ├── net.h                 # socket functions, ReadError
-│   ├── http.h                # Request, Response, methods, versions, parse errors
-│   ├── file_service.h        # FileError, path resolution, file reading
-│   └── thread_pool.h         # ThreadPool: worker threads and connection queue
-├── src/
-│   ├── server.cpp            # HTTP server: main(), handle_client(), option parsing
-│   ├── net.cpp               # socket code (net library)
-│   ├── FileDescriptor.cpp    # (net library)
-│   ├── http.cpp              # request parser, response builder (http library)
-│   ├── file_service.cpp      # files library
-│   ├── thread_pool.cpp       # thread pool
-│   └── client.cpp            # stage 1 TCP client
-└── www/                      # document root: the files the server serves
-    ├── index.html
-    └── bench/                # benchmark test files (not committed)
-```
-
-## Roadmap
-
-- [x] **0. Tooling**: AddressSanitizer and UndefinedBehaviorSanitizer in Debug builds
-- [x] **1. Basic TCP server and client**: `socket`, `bind`, `listen`, `accept`, `connect`, `send`/`recv`, `close`
-- [x] **2. Robust I/O**: echo server, `SO_REUSEADDR`, `MSG_NOSIGNAL`, `send_all()` for partial sends, per-client error handling
-- [x] **3. C++ resource and error handling**: `FileDescriptor` RAII class, `std::unique_ptr` for the `getaddrinfo()` result, setup moved out of `main()`, `std::expected` error handling
-- [x] **4. HTTP/1.1 subset**
-  - [x] Reply with a valid HTTP response (status line, `Content-Type`, computed `Content-Length`), viewable in a browser
-  - [x] Read a complete request: receive until the end of the headers, with an 8 KiB limit and a `431` response
-  - [x] Parse the request line, in a separate `http` library with no socket code
-  - [x] Use the parser in the server: `400`, `501` and `505` for invalid requests
-  - [x] `404 Not Found` for unknown targets; `HEAD` without a body
-  - [x] Parse header lines; require exactly one `Host` in HTTP/1.1
-  - [x] Socket code moved out of `server.cpp` into a `net` library
-- [x] **5. Static file serving**
-  - [x] Percent-decode the target and drop the query string
-  - [x] `Response` struct, `build_response()` and HTML error pages
-  - [x] `files` library: map paths into `www/`, block path traversal and hidden files, `index.html` for directories
-  - [x] Read files in binary mode; `Content-Type` from the extension; `403`, `404` and `500` for file errors
-  - [x] `--root` option; the document root is checked once at startup
-  - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
-- [x] **6. Baseline benchmark**: single-threaded throughput and latency with `wrk`; listen backlog raised to `SOMAXCONN`
-- [ ] **7. Concurrency**
-  - [x] Thread pool: worker threads, a mutex-protected connection queue, a condition variable for idle workers
-  - [x] `--threads` option; the default follows the machine's hardware threads
-  - [x] Benchmarked against the single-threaded baseline
-  - [ ] Keep-alive: several requests per connection
-- [ ] **8. TLS/HTTPS**: OpenSSL on the thread-pool server, with certificates from `mkcert` locally and Let's Encrypt in production; benchmarked with and without TLS
-- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option)
-- [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
-
-Stretch goals: parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support, TLS on the `epoll` version.
 
 ## Credits
 

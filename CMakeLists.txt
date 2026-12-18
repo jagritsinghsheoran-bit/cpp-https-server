@@ -23,7 +23,7 @@ add_library(files src/file_service.cpp)
 add_executable(server src/server.cpp src/thread_pool.cpp)
 target_link_libraries(server PRIVATE net http files Threads::Threads)
 
-add_executable(client src/client.cpp)
+add_executable(client examples/client.cpp)
 
 # shared settings for every target
 foreach(target net http files server client)
