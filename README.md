@@ -73,7 +73,7 @@ The server:
 - serves `index.html` for `/` and for any directory
 - reads the file in binary mode and sends it with a `Content-Type` chosen from its extension; `HEAD` gets the same headers without the body
 - builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and a `Connection` header (`keep-alive` or `close`)
-- keeps the connection open for the next request: HTTP/1.1 by default, HTTP/1.0 only with `Connection: keep-alive`; it closes the connection after `Connection: close`, after an invalid request, after a pipelined request, or after 5 s with no new request
+- keeps the connection open for the next request: HTTP/1.1 by default, HTTP/1.0 only with `Connection: keep-alive`; it closes the connection after `Connection: close`, after an invalid request, after a pipelined request, when other clients are waiting for a worker, or when no new request arrives in time (5 s for the first request, 2 s between requests)
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
 

@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server. With keep-alive (also stage 7), a single connection serves about 40,000 requests/s for 1 KiB files, 2.1× the thread pool without it. But a worker now stays with one connection until it ends, so with more connections than workers only 4 connections get answers; the keep-alive rows above 4 connections measure 4.
+**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server. With keep-alive (also stage 7), a single connection serves about 40,000 requests/s for 1 KiB files, 2.1× the thread pool without it. But a worker now stays with one connection until it ends, so with more connections than workers only 4 connections get answers; the keep-alive rows above 4 connections measure 4. After a fix (a 2 s idle timeout, and no keep-alive while other clients wait), all 100 connections are served again, at the thread pool's throughput, and a single connection keeps the keep-alive speed.
 
 ## Setup
 
@@ -194,3 +194,65 @@ At 1 connection, the only row where both runs served every connection:
 - **4 connections reach the thread pool's limit for large files.** 100 KiB stays at about 22,500 requests/s (2,200 MB/s) and 10 MiB at 256–278 requests/s (2,560–2,790 MB/s), the same as the thread-pool run at 100 connections. 1 KiB reaches about 126,000 requests/s on 4 connections, against 94,000 on 100 connections without keep-alive.
 - **More keep-alive clients than workers leave the rest waiting.** A client that keeps sending holds its worker for as long as it likes, and an idle one holds it for up to 5 s. Ways to fix this: close idle connections sooner, limit the requests per connection, or use an event loop that doesn't tie a thread to a connection.
 - **Errors:** none in any of the 36 runs. Requests that were never answered aren't counted (see above).
+
+## Stage 7: keep-alive after the starvation fix
+
+Two changes stop a keep-alive connection from holding a worker while other clients wait:
+
+- After the first response, an idle keep-alive connection is closed after 2 s instead of 5 s.
+- When other connections are waiting in the queue, the server answers with `Connection: close`, so the worker moves on to the next client.
+
+Changes from the keep-alive run:
+
+- Date: 2026-12-19
+- Commit measured: 81db98e (the fix is a1ebddc; 81db98e only changes the README)
+- Server started with the same command: `taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null`
+
+Everything else is as in the thread-pool run.
+
+### 1 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 40316 | 43.4 | 0.02 ms | 0.03 ms | 0.03 ms | 0 |
+| 10 | 86455 | 92.7 | 0.05 ms | 0.06 ms | 0.09 ms | 0 |
+| 50 | 96170 | 103.1 | 0.21 ms | 0.38 ms | 0.46 ms | 0 |
+| 100 | 96253 | 103.2 | 0.45 ms | 0.79 ms | 0.93 ms | 0 |
+
+### 100 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 7567 | 739.8 | 0.13 ms | 0.14 ms | 0.14 ms | 0 |
+| 10 | 21844 | 2140.2 | 0.31 ms | 0.41 ms | 0.73 ms | 0 |
+| 50 | 22681 | 2222.1 | 2.06 ms | 2.12 ms | 2.20 ms | 0 |
+| 100 | 22481 | 2201.6 | 4.39 ms | 4.50 ms | 4.60 ms | 0 |
+
+### 10 MiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 96 | 952.3 | 10.43 ms | 10.64 ms | 10.97 ms | 0 |
+| 10 | 262 | 2621.4 | 30.35 ms | 31.95 ms | 33.39 ms | 0 |
+| 50 | 266 | 2662.4 | 178.32 ms | 184.19 ms | 193.18 ms | 0 |
+| 100 | 263 | 2631.7 | 373.43 ms | 386.19 ms | 405.43 ms | 0 |
+
+### Compared with the earlier runs
+
+At 100 connections:
+
+| File | Thread pool, no keep-alive | Keep-alive, before the fix | Keep-alive, after the fix |
+|---|---|---|---|
+| 1 KiB | 94276 req/s, p50 0.43 ms | 126420 req/s, p50 0.03 ms (4 connections served) | 96253 req/s, p50 0.45 ms |
+| 100 KiB | 22626 req/s, p50 4.37 ms | 22500 req/s, p50 0.18 ms (4 connections served) | 22481 req/s, p50 4.39 ms |
+| 10 MiB | 266 req/s, p50 369 ms | 268 req/s, p50 13.99 ms (4 connections served) | 263 req/s, p50 373 ms |
+
+At 1 connection, requests/s: 1 KiB 40316, 100 KiB 7567, 10 MiB 96, the same as before the fix (40267, 7506, 96).
+
+### Observations
+
+- **Every connection is served again.** Throughput × median latency now gives about 98 requests in progress for 100 KiB and 10 MiB at 100 connections (for example, 263 requests/s × 373 ms ≈ 98), against about 4 before the fix. The latencies now include the wait for a worker, so they match the thread-pool run instead of looking 100 times better.
+- **With more connections than workers, keep-alive is almost never used.** There is nearly always a connection waiting in the queue, so most responses say `Connection: close`. Throughput at 50 and 100 connections is the same as the thread pool without keep-alive (within 2%). 1 KiB at 10 connections is 10% higher (86,455 against 78,283 requests/s), so some connections are still reused when the queue is briefly empty.
+- **A single connection keeps the keep-alive gain.** With no other clients, nothing is waiting, so the connection stays open: 1 KiB stays at about 40,000 requests/s, 2.1× the thread pool without keep-alive.
+- **1 KiB still shows the gap between throughput and latency** seen in the thread-pool run (100 ÷ 96,253 requests/s ≈ 1.04 ms per request against a median of 0.45 ms). Connections are opened and closed for each request again, so wrk's connection setup is back in the measurement.
+- **Errors:** none in any of the 36 runs.
