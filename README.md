@@ -6,7 +6,7 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 7 in progress: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests.
+**Stage 7 complete: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests. Next is TLS.
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
@@ -162,7 +162,7 @@ cpp-https-server/
   - [x] `--root` option; the document root is checked once at startup
   - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
 - [x] **6. Baseline benchmark**: single-threaded throughput and latency with `wrk`; listen backlog raised to `SOMAXCONN`
-- [ ] **7. Concurrency**
+- [x] **7. Concurrency**
   - [x] Thread pool: worker threads, a mutex-protected connection queue, a condition variable for idle workers
   - [x] `--threads` option; the default follows the machine's hardware threads
   - [x] Benchmarked against the single-threaded baseline
