@@ -6,17 +6,18 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 ## Current status
 
-**Stage 6 complete: the single-threaded server is benchmarked.** It peaks at about 45,000 requests/s for small files and 660–750 MB/s for large ones; above 10 connections, latency grows in proportion to the number of connections (see [Performance](#performance)). Next is concurrency.
+**Stage 7 in progress: the server is multithreaded.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×), and an idle or slow client no longer holds up anyone else (see [Performance](#performance)). Next is keep-alive.
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
 The server:
 
-- checks the document root once at startup (it must exist and be a directory) and prints what it is serving
+- checks the document root once at startup (it must exist and be a directory) and prints what it is serving and with how many threads
 - resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address)
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens with a `SOMAXCONN` backlog, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
-- accepts clients one at a time and logs each client's address; a failed `accept()` is logged with its reason and skipped
+- accepts clients on the main thread and logs each client's address; a failed `accept()` is logged with its reason and skipped
+- hands each connection to a thread pool: worker threads take connections from a shared queue and handle them in parallel, so a slow or idle client only occupies one worker; the number of workers defaults to the machine's hardware threads and can be set with `--threads`
 - gives each client a 5-second receive timeout (`SO_RCVTIMEO`), so an idle connection can't hold the server forever
 - reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
@@ -98,16 +99,29 @@ Every filesystem call uses the `std::error_code` overload, so a problem such as 
 
 ## Code structure
 
-The code is split into three libraries and the server program:
+The code is split into three libraries, a thread pool and the server program:
 
 ```
 server.cpp   main(), handle_client()                  ← what the server does
+   ├── ThreadPool  worker threads, connection queue   ← who does the work
    ├── net    sockets: listening, sending, receiving  ← how bytes move
    ├── http   request parsing, response building      ← what the bytes mean
    └── files  path resolution, file reading           ← where the content comes from
 ```
 
-`server.cpp` only accepts connections, asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
+`main()` accepts connections and submits each one to the thread pool. A worker thread runs `handle_client()`, which asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
+
+### The thread pool
+
+`include/thread_pool.h` and `src/thread_pool.cpp` hold a fixed-size pool of worker threads around a queue of connections.
+
+| Member | Job |
+|---|---|
+| `ThreadPool(count, handler)` | Starts `count` worker threads; `handler` is the function each worker runs for a connection (in the server: `handle_client()` with the document root) |
+| `submit(fd)` | Moves a connection into the queue and wakes one sleeping worker |
+| `~ThreadPool()` | Sets the stop flag, wakes all workers, lets them finish the queued connections, and joins them |
+
+The queue holds `FileDescriptor`s, which are move-only, so each connection is owned by exactly one worker and is closed automatically when the worker is done with it. One `std::mutex` protects the queue and the stop flag; it is held only to push or pop, never while a request is being handled. Idle workers sleep on a `std::condition_variable` instead of polling. The pool knows nothing about HTTP: it only calls the handler it was given.
 
 ### The `net` library
 
@@ -173,11 +187,13 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ### Current limitations
 
-- The server is single-threaded, so an idle client still holds every other client for up to the 5-second timeout. Stage 7 removes this.
+- Each worker handles one connection at a time, so if every worker is busy with slow or idle clients, new clients wait in the queue (up to the 5-second timeout). More workers (`--threads`) raise this limit.
+- The connection queue has no size limit.
+- All connections are accepted by the main thread; for small files this single acceptor is now the main limit on throughput.
 - Each file is read whole into memory before sending; very large files would use a lot of memory (`sendfile()` would avoid this).
 - A directory requested without a trailing slash (`/docs`) is served directly instead of being redirected to `/docs/`, so relative links inside its `index.html` resolve against the wrong folder.
 - Only the file types in the table above get a specific `Content-Type`.
-- One request per connection (`Connection: close`); keep-alive comes after concurrency.
+- One request per connection (`Connection: close`); keep-alive is next.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
 - Header names are checked for whitespace but not against the full set of characters RFC 9110 allows in a field name.
 - A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
@@ -217,11 +233,15 @@ The configure step also writes `compile_commands.json`, which clangd (for exampl
 Start the server from the repository root:
 
 ```sh
-./build/server                 # serves ./www
-./build/server --root path/to/site   # serves another folder
+./build/server                          # serves ./www with one thread per hardware thread
+./build/server --root path/to/site      # serves another folder
+./build/server --threads 8              # 8 worker threads
+./build/server --threads 8 --root site  # options can come in any order
 ```
 
-At startup the server resolves the document root to an absolute path and prints it (`Serving /home/.../www on http://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
+`--threads` accepts 1 to 1024; the default is `std::thread::hardware_concurrency()` (the number of hardware threads), or 4 if that is unknown. More threads than cores can help when workers spend time waiting on slow clients.
+
+At startup the server resolves the document root to an absolute path and prints it with the thread count (`Serving /home/.../www with 12 threads on http://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
 
 Build and start in one step, so a failed build never leaves you testing the old binary:
 
@@ -295,23 +315,22 @@ Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended serve
 
 ## Performance
 
-Measured with `wrk` on a Release build (Intel Core i5-12450H, server pinned to one core, wrk on two others, `Connection: close`). Median of 3 runs of 30 s each.
+Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance cores with 2 threads each, 4 efficiency cores), `Connection: close`, 100 connections. Median of 3 runs of 30 s each.
 
-| File | Connections | Req/s | MB/s | p50 latency | p99 latency |
-|---|---|---|---|---|---|
-| 1 KiB | 1 | 15,452 | 16.6 | 0.02 ms | 0.05 ms |
-| 1 KiB | 100 | 45,349 | 48.6 | 2.18 ms | 2.28 ms |
-| 100 KiB | 100 | 7,710 | 753.7 | 12.78 ms | 14.02 ms |
-| 10 MiB | 100 | 66 | 660.2 | 1.45 s | 1.71 s (47 timeouts) |
+| File | Single-threaded (stage 6) | Thread pool, 4 workers (stage 7) | Speed-up |
+|---|---|---|---|
+| 1 KiB | 45,349 req/s, p50 2.18 ms | 94,276 req/s, p50 0.43 ms | 2.1× |
+| 100 KiB | 7,710 req/s, 754 MB/s | 22,626 req/s, 2,212 MB/s | 2.9× |
+| 10 MiB | 66 req/s, 660 MB/s, p50 1.45 s, 47 timeouts | 266 req/s, 2,662 MB/s, p50 369 ms, no errors | 4.0× |
 
-Throughput stops growing from 10 connections on, and latency grows in proportion to the number of connections, because requests wait in line for the single thread. Large files are limited by copying bytes (about 660–750 MB/s). Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
+The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server. Full results, method and observations: [docs/benchmarks.md](docs/benchmarks.md).
 
 To rerun:
 
 ```sh
 cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release
-taskset -c 0 ./build-release/server > /dev/null      # terminal 1
-./bench/run.sh <label>                               # terminal 2, about 18 minutes
+taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null   # terminal 1: one thread per performance core
+./bench/run.sh <label>                                              # terminal 2, about 18 minutes; wrk runs on CPUs 8-11
 python3 bench/summarize.py bench/results/<label>
 ```
 
@@ -333,13 +352,15 @@ cpp-https-server/
 │   ├── FileDescriptor.h      # RAII owner of a file descriptor (move-only)
 │   ├── net.h                 # socket functions, ReadError
 │   ├── http.h                # Request, Response, methods, versions, parse errors
-│   └── file_service.h        # FileError, path resolution, file reading
+│   ├── file_service.h        # FileError, path resolution, file reading
+│   └── thread_pool.h         # ThreadPool: worker threads and connection queue
 ├── src/
-│   ├── server.cpp            # HTTP server: main(), handle_client()
+│   ├── server.cpp            # HTTP server: main(), handle_client(), option parsing
 │   ├── net.cpp               # socket code (net library)
 │   ├── FileDescriptor.cpp    # (net library)
 │   ├── http.cpp              # request parser, response builder (http library)
 │   ├── file_service.cpp      # files library
+│   ├── thread_pool.cpp       # thread pool
 │   └── client.cpp            # stage 1 TCP client
 └── www/                      # document root: the files the server serves
     ├── index.html
@@ -368,11 +389,16 @@ cpp-https-server/
   - [x] `--root` option; the document root is checked once at startup
   - [x] 5-second receive timeout (`SO_RCVTIMEO`), so an idle client can't hold the server forever
 - [x] **6. Baseline benchmark**: single-threaded throughput and latency with `wrk`; listen backlog raised to `SOMAXCONN`
-- [ ] **7. Concurrency**: a thread pool, benchmarked; an `epoll` event loop for 10,000 concurrent connections, benchmarked against it
-- [ ] **8. TLS/HTTPS**: OpenSSL, built on the chosen concurrency model
-- [ ] **9. Hardening and final results**: parser fuzzing, graceful close of rejected requests, CI, final benchmarks compared with nginx, write-up
+- [ ] **7. Concurrency**
+  - [x] Thread pool: worker threads, a mutex-protected connection queue, a condition variable for idle workers
+  - [x] `--threads` option; the default follows the machine's hardware threads
+  - [x] Benchmarked against the single-threaded baseline
+  - [ ] Keep-alive: several requests per connection
+- [ ] **8. TLS/HTTPS**: OpenSSL on the thread-pool server, with certificates from `mkcert` locally and Let's Encrypt in production; benchmarked with and without TLS
+- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option)
+- [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
 
-Stretch goals: IPv6 support, a `/status` page, `io_uring`, a reverse proxy, WebSockets, macOS support.
+Stretch goals: parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support, TLS on the `epoll` version.
 
 ## Credits
 

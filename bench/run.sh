@@ -86,14 +86,14 @@ n=0
 for f in "${files[@]}"; do
     url="$base_url/$f.bin"
     echo "Warm-up: $f (${warmup} s)"
-    taskset -c 2-3 wrk -t2 -c10 -d"${warmup}s" --latency "$url" >/dev/null
+    taskset -c 8-11 wrk -t4 -c10 -d"${warmup}s" --latency "$url" >/dev/null
     for c in "${connections[@]}"; do
-        threads=2
+        threads=4
         if (( c == 1 )); then threads=1; fi    # wrk needs at least one connection per thread
         for (( r = 1; r <= runs; r++ )); do
             n=$(( n + 1 ))
             echo "[$n/$total] $f c=$c run $r"
-            taskset -c 2-3 wrk -t"$threads" -c"$c" -d"${duration}s" --latency "$url" > "$out/$f-c$c-run$r.txt"
+            taskset -c 8-11 wrk -t"$threads" -c"$c" -d"${duration}s" --latency "$url" > "$out/$f-c$c-run$r.txt"
         done
     done
 done

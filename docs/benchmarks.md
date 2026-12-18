@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:** The single-threaded server peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread.
+**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server.
 
 ## Setup
 
@@ -76,3 +76,61 @@ Listen backlog: SOMAXCONN
 - **Large files are limited by copying bytes.** 100 KiB and 10 MiB both level off at about 660–750 MB/s. Each response is copied several times: the file into a string by `read_file()`, the body into the response by `build_response()`, then into the kernel's send buffer. `sendfile()` would let the kernel send the file directly and skip the copies in the server.
 - **One large transfer holds up everyone.** A 10 MiB response takes about 14.5 ms, so at 100 connections requests wait about 1.45 s in line, and 47 requests passed wrk's 2-second timeout. This is the cost of serving one client at a time, and what stage 7 should remove.
 - **Latency is consistent.** p99 stays close to p50 in every run (for example 2.28 ms vs 2.18 ms for 1 KiB at 100 connections). With the server and wrk pinned to separate cores, scheduler noise is small, and with a `SOMAXCONN` backlog no connections were dropped at 50 or 100 connections.
+
+## Stage 7: thread pool
+
+The main thread accepts connections and puts them in a queue. A fixed pool of worker threads takes connections from the queue and handles them.
+
+Changes from stage 6:
+
+- Date: 2026-12-18
+- Commit measured: 3ae4592
+- Server started with: `taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null` (4 worker threads on 4 separate performance cores)
+- wrk pinned to CPUs 8-11 (efficiency cores, up to 3.3 GHz), with `-t4`, or `-t1` when connections is 1
+
+Everything else is as in Method.
+
+### 1 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 19155 | 20.5 | 0.03 ms | 0.03 ms | 0.04 ms | 0 |
+| 10 | 78283 | 83.9 | 0.06 ms | 0.06 ms | 0.09 ms | 0 |
+| 50 | 94312 | 101.1 | 0.20 ms | 0.40 ms | 0.48 ms | 0 |
+| 100 | 94276 | 101.1 | 0.43 ms | 0.81 ms | 0.96 ms | 0 |
+
+### 100 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 3950 | 386.1 | 0.20 ms | 0.35 ms | 0.44 ms | 0 |
+| 10 | 22499 | 2201.6 | 0.30 ms | 0.35 ms | 0.46 ms | 0 |
+| 50 | 22655 | 2211.8 | 2.07 ms | 2.12 ms | 2.19 ms | 0 |
+| 100 | 22626 | 2211.8 | 4.37 ms | 4.43 ms | 4.54 ms | 0 |
+
+### 10 MiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 84 | 839.1 | 11.83 ms | 12.11 ms | 12.31 ms | 0 |
+| 10 | 260 | 2601.0 | 30.63 ms | 32.29 ms | 33.40 ms | 0 |
+| 50 | 269 | 2693.1 | 176.96 ms | 178.38 ms | 189.47 ms | 0 |
+| 100 | 266 | 2662.4 | 369.01 ms | 381.40 ms | 400.12 ms | 0 |
+
+### Compared with stage 6
+
+Median requests/s at 100 connections:
+
+| File | Stage 6 | Stage 7 | Change |
+|---|---|---|---|
+| 1 KiB | 45349 | 94276 | 2.1× |
+| 100 KiB | 7710 | 22626 | 2.9× |
+| 10 MiB | 66 | 266 | 4.0× |
+
+### Observations
+
+- **Large files scale with the threads.** At 10 MiB, 4 threads serve 4 times as many requests (about 2,600–2,700 MB/s). Median latency at 100 connections drops from 1.45 s to 369 ms, and the 47 timeouts are gone. A large transfer no longer holds up every other client.
+- **100 KiB scales by 2.9×,** to about 2,200 MB/s, and stays flat from 10 connections on.
+- **1 KiB doubles, but wrk may be the limit.** Throughput stays at about 94,000 requests/s from 50 to 100 connections. In stage 6, connections ÷ throughput matched the median latency (Little's law). Here it gives about 1.06 ms at 100 connections, while the median is 0.43 ms and even p99 is 0.96 ms. So each connection spends more than half its time outside the measured request, in wrk opening and closing connections. This suggests the four wrk threads on the slower cores can't create connections fast enough. 100 KiB and 10 MiB don't show this gap. Watch wrk's CPU use during a 1 KiB run to confirm.
+- **Single-connection results aren't comparable.** wrk moved to slower cores at the same time as the server change, so the 1-connection rows measure both. 100 KiB at 1 connection fell from 7,081 to 3,950 requests/s, and its three runs varied (3,863–4,419). The cause isn't known yet.
+- **Errors:** the medians show none. One of the three 1 KiB, 10-connection runs had 5 timeouts.
