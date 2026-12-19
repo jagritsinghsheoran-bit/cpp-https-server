@@ -33,6 +33,7 @@ The server parses HTTP/1.1 requests, decodes the target, and serves files from a
 - [Build](#build)
 - [Run](#run)
   - [Testing by hand](#testing-by-hand)
+- [Deployment](#deployment)
 - [Credits](#credits)
 - [References](#references)
 
@@ -69,7 +70,7 @@ Then open **`https://localhost:8080`** in a browser. Details are in [Build](#bui
 The server:
 
 - checks the document root once at startup (it must exist and be a directory) and prints what it is serving and with how many threads
-- resolves a bind address with `getaddrinfo()` (port `8080`, wildcard address)
+- resolves a bind address with `getaddrinfo()` (port `8080` by default, or the one given with `--port`; wildcard address)
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens with a `SOMAXCONN` backlog, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients on the main thread and logs each client's address; a failed `accept()` is logged with its reason and skipped
@@ -187,7 +188,9 @@ cpp-https-server/
   - [x] `tls` library: `make_tls_context()`, `TlsConnection` for the handshake and encrypted reads and writes
   - [x] Local certificates from `mkcert`
   - [x] Benchmarked with and without TLS
-- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option, a Let's Encrypt certificate)
+- [ ] **Deployment**: a live demo on a VPS (port 443, a Let's Encrypt certificate)
+  - [x] `--port` option
+  - [ ] VPS, domain, Let's Encrypt certificate, systemd service
 
 Stretch goals: an `epoll` event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections; parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support.
 
@@ -417,13 +420,16 @@ Start the server from the repository root:
 ./build/server --threads 8              # 8 worker threads
 ./build/server --threads 8 --root site  # options can come in any order
 ./build/server --cert my.pem --key my-key.pem  # another certificate
+./build/server --port 8443                # another port
 ```
 
 `--cert` and `--key` default to `certs/cert.pem` and `certs/key.pem`. A missing certificate or key, or a key that doesn't match the certificate, stops the server at startup with `TLS setup failed: ...` and OpenSSL's reason.
 
-`--threads` accepts 1 to 1024; the default is `std::thread::hardware_concurrency()` (the number of hardware threads), or 4 if that is unknown. More threads than cores can help when workers spend time waiting on slow clients.
+`--port` defaults to `8080`. Ports below 1024 (such as 443) normally need root; see [Deployment](#deployment) for running on 443 without it. A port that isn't a number stops the server at startup. Numbers outside 1 to 65535 aren't checked yet: they wrap around to another port (99999 becomes 34463), and `0` picks a random free port.
 
-At startup the server resolves the document root to an absolute path and prints it with the thread count (`Serving /home/.../www with 12 threads on https://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
+`--threads` accepts 1 to 1024; the default is `std::thread::hardware_concurrency()` (the number of hardware threads), or 4 if that is unknown. More threads than cores can help when workers spend time waiting on slow clients. With HTTPS and keep-alive this matters most: when every worker is busy, the server closes keep-alive connections so waiting clients get a turn, and each of them then pays a new TLS handshake. On a machine with 1 or 2 CPUs (a small VPS), start it with `--threads 32` or so; idle workers cost almost nothing (see [Stage 8: tuning](docs/benchmarks.md#stage-8-tuning)).
+
+At startup the server resolves the document root to an absolute path and prints it with the thread count (`Serving /home/.../www with 12 threads on https://localhost:8080`, with the port given). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
 
 Build and start in one step, so a failed build never leaves you testing the old binary:
 
@@ -470,7 +476,19 @@ openssl s_client -connect localhost:8080 -quiet
 
 The same pattern works for any request: change the request line or headers to try the other status codes (`400`, `431`, `505`), listed in [Status codes](#status-codes).
 
-Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps port 8080 busy.)
+Stop the server with `Ctrl+C`. (`Ctrl+Z` only suspends it, and a suspended server keeps its port busy.)
+
+## Deployment
+
+The server is meant to run on a small Linux VPS. Planned setup (not live yet):
+
+- Ubuntu or Debian, with GCC 14 or newer (`std::ranges::to` needs it), CMake and the OpenSSL development files; a Release build
+- a domain pointing at the VPS, and a Let's Encrypt certificate from `certbot certonly --standalone -d <domain>` (it uses port 80 for a moment, which this server doesn't use)
+- port 443 without running as root: `sudo setcap 'cap_net_bind_service=+ep' ./build-release/server`, then `--port 443 --cert /etc/letsencrypt/live/<domain>/fullchain.pem --key /etc/letsencrypt/live/<domain>/privkey.pem`
+- `--threads 32` on a 1-2 CPU machine (see [Run](#run))
+- a systemd service that starts the server at boot as a normal user and restarts it if it stops
+- port 443 open in the firewall (`ufw` and the provider's panel)
+- certificates last 90 days; certbot renews them automatically, and the server must be restarted after a renewal because it loads the certificate at startup
 
 ## Credits
 

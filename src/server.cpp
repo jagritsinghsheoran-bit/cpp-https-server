@@ -158,7 +158,7 @@ int main(int argc,char* argv[])
     std::filesystem::path root = "www";
     std::filesystem::path cert="certs/cert.pem";
     std::filesystem::path key="certs/key.pem";
-
+    const char* port="8080";
     int threads = std::thread::hardware_concurrency();
 
     if (threads == 0) threads = 4;
@@ -167,6 +167,7 @@ int main(int argc,char* argv[])
     if (auto t = get_option(argc, argv, "--threads")) threads = std::atoi(t);
     if (auto c=get_option(argc,argv,"--cert"))  cert=c;
     if (auto k=get_option(argc,argv,"--key"))    key=k;
+    if (auto p=get_option(argc,argv,"--port"))  port=p;
 
 
     if (threads<1||threads>1024)
@@ -204,7 +205,7 @@ int main(int argc,char* argv[])
     hints.ai_socktype=SOCK_STREAM;//use stream socket
     hints.ai_flags=AI_PASSIVE;//use this laptops ip or wildcard 0.0.0.0/8080
 
-    auto res=call_getaddrinfo(NULL,"8080",&hints);
+    auto res=call_getaddrinfo(NULL,port,&hints);
     if(!res)
     {
         std::cerr<<"Error during DNS lookup: "<<gai_strerror(res.error())<<"\n";
@@ -230,7 +231,7 @@ int main(int argc,char* argv[])
         handle_client(fd,tls_ctx.get(),root,thread_pool);
     });
 
-    std::cout << "Serving " << root.string() << " with " << threads << " threads on https://localhost:8080\n";
+    std::cout<<"Serving "<<root.string()<<" with "<<threads<<" threads on https://localhost:"<<port<<"\n";
 
     while(true)
     {
