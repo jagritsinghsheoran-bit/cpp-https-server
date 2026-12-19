@@ -47,7 +47,7 @@ enum Kind
 };
 struct ReadError
 {
-    Kind kind;
+    Kind kind=RecvFailed;
     int err=0;
 };
 

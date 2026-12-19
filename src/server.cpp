@@ -187,7 +187,7 @@ int main(int argc,char* argv[])
     auto ctx=make_tls_context(cert,key);
     if(!ctx)
     {
-        std::cerr<<"TlS Setup failed: "<<ctx.error()<<"\n";
+        std::cerr<<"TLS setup failed: "<<ctx.error()<<"\n";
         return 1;
     }
 
