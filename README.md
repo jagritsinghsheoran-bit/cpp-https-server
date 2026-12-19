@@ -187,9 +187,8 @@ cpp-https-server/
   - [x] Local certificates from `mkcert`
   - [x] Benchmarked with and without TLS
 - [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option, a Let's Encrypt certificate)
-- [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
 
-Stretch goals: parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support, TLS on the `epoll` version.
+Stretch goals: an `epoll` event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections; parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support.
 
 ## Code structure
 
