@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <memory>
 #include <cstdlib>
+#include <csignal>
 
 #include "http.h"
 
@@ -14,24 +15,17 @@
 
 #include "thread_pool.h"
 
+#include "tls.h"
+
 constexpr int first_request_timeout=5;//seconds to wait for the first request on a new connection
 constexpr int keep_alive_timeout=2;//seconds to wait for the next request on a keep-alive connection
 
-bool send_response(const FileDescriptor& fd,const Response& r,bool include_body,bool keep_alive)
+bool send_response(TlsConnection& conn,const Response& r,bool include_body,bool keep_alive)
 {
     std::string response =build_response(r,include_body,keep_alive);
-    if(auto s=send_all(fd.get(),response.data(),response.size());!s)
-    {
-        //a client hanging up mid-response is normal, not an error worth logging
-        if(s.error()!=EPIPE&&s.error()!=ECONNRESET)
-        {
-            std::cerr<<"Send: "<<std::strerror(s.error())<<"\n";
-        }
-        return false;
-    }
-    return true;
-}
+    return conn.write_all(response.data(),response.size()).has_value();
 
+}
 
 Response file_error_response(FileError e)
 {
@@ -46,12 +40,12 @@ Response file_error_response(FileError e)
     }
     return error_response(500, "Internal Server Error");
 }
-void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool)
+void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool)
 {
     bool timeout_shortened=false;
     while(true)
     {
-        auto raw=read_request(new_fd);
+        auto raw=read_request(conn);
         if(!raw)
         {
             switch(raw.error().kind)
@@ -59,10 +53,10 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
                 case Closed:
                     return;
                 case TooLarge:
-                    send_response(new_fd,error_response(431,"Request Header Fields Too Large"),true,false);
+                    send_response(conn,error_response(431,"Request Header Fields Too Large"),true,false);
                     return;
                 case RecvFailed:
-                    std::cerr<<"Recv: "<<std::strerror(raw.error().err)<<"\n";
+                    std::cerr<<"TLS read failed\n";
                     return;
                 default:
                     return;
@@ -73,7 +67,7 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
         if(!req)
         {
             Status s=status_for(req.error());
-            send_response(new_fd,error_response(s.code,s.reason),true,false);
+            send_response(conn,error_response(s.code,s.reason),true,false);
             return;
         }
 
@@ -81,7 +75,7 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
         if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
         {
             Status s{501,"Not Implemented"};
-            send_response(new_fd,error_response(s.code,s.reason),true,false);
+            send_response(conn,error_response(s.code,s.reason),true,false);
             return;
         }
 
@@ -112,7 +106,7 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
             }
         }
 
-        if(!send_response(new_fd,response,include_body,keep_alive))
+        if(!send_response(conn,response,include_body,keep_alive))
         {
             return;
         }
@@ -132,6 +126,18 @@ void handle_client(const FileDescriptor& new_fd,const std::filesystem::path& roo
         //keep-alive: loop and wait for the next request on the same connection
     }
 }
+void handle_client(const FileDescriptor& new_fd,SSL_CTX* tls_ctx,const std::filesystem::path& root,const ThreadPool& pool)
+{
+    auto conn=TlsConnection::accept(tls_ctx,new_fd.get());
+    if(!conn)
+    {
+        return;
+    }
+    serve_requests(*conn,new_fd,root,pool);
+    conn->shutdown();
+
+}
+
 
 const char* get_option(int argc,char* argv[],std::string_view name)
 {
@@ -147,13 +153,21 @@ const char* get_option(int argc,char* argv[],std::string_view name)
 }
 int main(int argc,char* argv[])
 {
+    signal(SIGPIPE,SIG_IGN);
+
     std::filesystem::path root = "www";
+    std::filesystem::path cert="certs/cert.pem";
+    std::filesystem::path key="certs/key.pem";
+
     int threads = std::thread::hardware_concurrency();
 
     if (threads == 0) threads = 4;
 
     if (auto r = get_option(argc, argv, "--root"))    root = r;
     if (auto t = get_option(argc, argv, "--threads")) threads = std::atoi(t);
+    if (auto c=get_option(argc,argv,"--cert"))  cert=c;
+    if (auto k=get_option(argc,argv,"--key"))    key=k;
+
 
     if (threads<1||threads>1024)
     {
@@ -169,6 +183,15 @@ int main(int argc,char* argv[])
         std::cerr << "Document root not found: " << root_arg.string() << "\n";
         return 1;
     }
+
+    auto ctx=make_tls_context(cert,key);
+    if(!ctx)
+    {
+        std::cerr<<"TlS Setup failed: "<<ctx.error()<<"\n";
+        return 1;
+    }
+
+    SslCtxPtr tls_ctx=std::move(*ctx);//its an std::expected object cant use as is just move to explicit type 
 
 
     char s[INET6_ADDRSTRLEN];//address of the client IPv6
@@ -203,11 +226,11 @@ int main(int argc,char* argv[])
 
     //the handler refers to the pool it belongs to. this is safe: workers only run the handler for a
     //submitted connection, and submit() is called after the constructor has finished
-    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root,&thread_pool](const FileDescriptor& fd){
-        handle_client(fd,root,thread_pool);
+    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root,&thread_pool,&tls_ctx](const FileDescriptor& fd){
+        handle_client(fd,tls_ctx.get(),root,thread_pool);
     });
 
-    std::cout << "Serving " << root.string() << " with " << threads << " threads on http://localhost:8080\n";
+    std::cout << "Serving " << root.string() << " with " << threads << " threads on https://localhost:8080\n";
 
     while(true)
     {

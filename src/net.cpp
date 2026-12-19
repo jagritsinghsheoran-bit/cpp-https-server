@@ -25,30 +25,7 @@ namespace
 
 
 }
-[[nodiscard]] std::expected<void,int> send_all(int fd,const char* buffer,std::size_t len)
-{
-    std::size_t sent=0;
-    while(sent<len)
-    {
-        ssize_t n=send(fd,buffer+sent, len-sent,MSG_NOSIGNAL);
-        if(n==-1)
-        {
-            return std::unexpected(errno);
-        }
-        sent+=static_cast<std::size_t>(n);
-    }
-    return {};
-}
 
-[[nodiscard]] std::expected<std::size_t,int> recv_some(int fd,char* buf,std::size_t len)
-{
-    ssize_t n=recv(fd,buf,len,0);
-    if(n==-1)
-    {
-        return std::unexpected(errno);
-    }
-    return static_cast<std::size_t>(n);
-}
 
 //beejs get_in_addr
 void *get_in_addr(struct sockaddr *sa)
@@ -79,7 +56,7 @@ void *get_in_addr(struct sockaddr *sa)
 
 
 
-std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
+std::expected<std::string,ReadError> read_request(TlsConnection& conn)
 {
     std::string request;
 
@@ -87,21 +64,25 @@ std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd)
 
     while(!request.contains("\r\n\r\n"))
     {
-        auto n=recv_some(new_fd.get(),buf,constants::maxBufferSize);
+        auto n=conn.read(buf,constants::maxBufferSize);
         if(!n)
         {
             ReadError err;
-            err.err=n.error();
-            err.kind=(n.error()==EAGAIN || n.error()==EWOULDBLOCK) ? Timeout : RecvFailed;
-            return std::unexpected(err);
+            switch(n.error())
+            {
+                case TlsIoError::Closed:
+                    err.kind=Closed;
+                    break;
+                case TlsIoError::Timeout:
+                    err.kind=Timeout;
+                    break;
+                case TlsIoError::Failed:
+                    err.kind=RecvFailed;
+                    break;
+            }
+            return std::unexpected(err);           
         }
-        if(*n==0)
-        {
-            ReadError err;
-            err.kind=Closed;
-            return std::unexpected(err);
-        }
-        request.append(buf, *n);
+        request.append(buf,*n);
         if(request.size()>constants::maxRequestSize)
         {
             ReadError err;

@@ -13,18 +13,24 @@ endif()
 set(SANITIZER_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer)
 
 find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
 
 # libraries
+add_library(tls src/tls.cpp)
+target_link_libraries(tls PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+
 add_library(net src/net.cpp src/FileDescriptor.cpp)
+target_link_libraries(net PUBLIC tls)
+
 add_library(http src/http.cpp)
 add_library(files src/file_service.cpp)
 
-# executables
+# executable
 add_executable(server src/server.cpp src/thread_pool.cpp)
-target_link_libraries(server PRIVATE net http files Threads::Threads)
+target_link_libraries(server PRIVATE net http files tls Threads::Threads)
 
 # shared settings for every target
-foreach(target net http files server)
+foreach(target tls net http files server)
     target_include_directories(${target} PUBLIC include)
     target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wpedantic

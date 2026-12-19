@@ -18,13 +18,17 @@
 
 #include <arpa/inet.h>   // address conversion: inet_ntop, inet_pton;
                          // byte order: htons, htonl, ntohs, ntohl
-
 #include <expected>
 #include <string>
 #include <cstddef>
 
 
 #include "FileDescriptor.h"
+
+#include "tls.h"
+
+
+
 
 namespace constants
 {
@@ -48,9 +52,7 @@ struct ReadError
 };
 
 
-[[nodiscard]] std::expected<void,int> send_all(int fd,const char* buffer,std::size_t len);
 
-[[nodiscard]] std::expected<std::size_t,int> recv_some(int fd,char* buf,std::size_t len);
 
 void *get_in_addr(struct sockaddr *sa);
 
@@ -58,7 +60,7 @@ void *get_in_addr(struct sockaddr *sa);
 
 [[nodiscard]] std::expected<FileDescriptor,int> make_listener(addrinfo* list);
 
-std::expected<std::string,ReadError> read_request(const FileDescriptor& new_fd);
-
-
 std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds);
+
+
+[[nodiscard]] std::expected<std::string,ReadError> read_request(TlsConnection& conn);

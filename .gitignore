@@ -30,3 +30,4 @@ build-*/
 
 # clangd index
 .cache/
+certs/
