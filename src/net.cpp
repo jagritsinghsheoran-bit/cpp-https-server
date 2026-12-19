@@ -1,5 +1,6 @@
 #include "net.h"
 #include <sys/time.h>
+#include <netinet/tcp.h>
 
 namespace
 {
@@ -120,6 +121,18 @@ std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds
     timeval tv{};
     tv.tv_sec=seconds;
     if(setsockopt(fd.get(),SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))<0)
+    {
+        return std::unexpected(errno);
+    }
+    return {};
+}
+
+//turns off Nagle's algorithm: OpenSSL writes a response as several TLS records with separate send() calls,
+//and Nagle's algorithm combined with the client's delayed ACK held the last small record back for up to ~40 ms
+[[nodiscard]] std::expected<void,int> set_tcp_nodelay(const FileDescriptor& fd)
+{
+    int one=1;
+    if(setsockopt(fd.get(),IPPROTO_TCP,TCP_NODELAY,&one,sizeof(one))<0)
     {
         return std::unexpected(errno);
     }

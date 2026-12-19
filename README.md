@@ -87,6 +87,7 @@ The server:
 - keeps the connection open for the next request: HTTP/1.1 by default, HTTP/1.0 only with `Connection: keep-alive`; it closes the connection after `Connection: close`, after an invalid request, after a pipelined request, when other clients are waiting for a worker, or when no new request arrives in time (5 s for the first request, 2 s between requests)
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
 - sends with `TlsConnection::write_all()`, which keeps writing after a partial `SSL_write()`, and ignores `SIGPIPE`, so a client that disconnects mid-send can't crash the server
+- sets `TCP_NODELAY` on each connection, so the last TLS record of a response isn't held back by Nagle's algorithm
 
 ## Performance
 

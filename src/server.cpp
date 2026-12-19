@@ -251,6 +251,12 @@ int main(int argc,char* argv[])
             std::cerr<<"timeout: "<<std::strerror(err)<<"\n";
             continue;
         }
+        //send each TLS record at once instead of letting Nagle's algorithm hold the last small one
+        //back until the client's delayed ACK (up to ~40 ms); only an optimisation, so keep serving if it fails
+        if(auto nd=set_tcp_nodelay(new_fd);!nd)
+        {
+            std::cerr<<"TCP_NODELAY: "<<std::strerror(nd.error())<<"\n";
+        }
         inet_ntop(their_addr.ss_family,get_in_addr((struct sockaddr *)&their_addr),s,sizeof(s));
         std::cout<<"Server got connection from : "<<s<<"\n";
         thread_pool.submit(std::move(new_fd));

@@ -62,5 +62,7 @@ void *get_in_addr(struct sockaddr *sa);
 
 std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds);
 
+[[nodiscard]] std::expected<void,int> set_tcp_nodelay(const FileDescriptor& fd);
+
 
 [[nodiscard]] std::expected<std::string,ReadError> read_request(TlsConnection& conn);
