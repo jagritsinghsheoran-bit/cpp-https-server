@@ -1,0 +1,6 @@
+date: 2026-12-19T17:34:03+05:30
+commit: bb80e45 + uncommitted TCP_NODELAY change
+kernel: 7.3.6-3-cachyos
+server: taskset -c 0,2,4,6 ./build-release/server --threads 4
+certificate: ECDSA (mkcert -ecdsa)
+tls (curl): * SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768 / id-ecPublicKey

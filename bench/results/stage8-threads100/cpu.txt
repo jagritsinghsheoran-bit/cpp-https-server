@@ -1,0 +1,39 @@
+--- run 1, 10 s sample from 10 s in
+cpu0: 100% busy
+cpu1: 1% busy
+cpu2: 100% busy
+cpu3: 0% busy
+cpu4: 100% busy
+cpu5: 0% busy
+cpu6: 100% busy
+cpu7: 0% busy
+cpu8: 55% busy
+cpu9: 54% busy
+cpu10: 54% busy
+cpu11: 55% busy
+--- run 2, 10 s sample from 10 s in
+cpu0: 100% busy
+cpu1: 0% busy
+cpu2: 100% busy
+cpu3: 0% busy
+cpu4: 100% busy
+cpu5: 0% busy
+cpu6: 100% busy
+cpu7: 0% busy
+cpu8: 55% busy
+cpu9: 54% busy
+cpu10: 54% busy
+cpu11: 54% busy
+--- run 3, 10 s sample from 10 s in
+cpu0: 100% busy
+cpu1: 1% busy
+cpu2: 100% busy
+cpu3: 0% busy
+cpu4: 100% busy
+cpu5: 0% busy
+cpu6: 100% busy
+cpu7: 0% busy
+cpu8: 56% busy
+cpu9: 53% busy
+cpu10: 54% busy
+cpu11: 54% busy

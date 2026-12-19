@@ -343,7 +343,44 @@ Both close the connection after every request. The three HTTPS runs agree closel
 - **A new handshake per request costs most of the small-file throughput.** With a new connection for every request, HTTPS serves 6.6 times fewer 1 KiB requests than plain HTTP (11,835 against 78,283 requests/s). wrk's latency doesn't include the handshake, so p50 hardly changes. The 1 KiB rows at 10, 50 and 100 connections (9,900–11,800 requests/s) match this run, because the server drops keep-alive when other clients are waiting (stage 7 fix), so each request needs a new connection and a new handshake.
 - **Keep-alive hides most of the handshake cost.** 1 KiB on one keep-alive connection does one handshake for the whole run and loses only 15% (34,398 against 40,316 requests/s).
 - **Large files lose 24–32% to encryption.** At 10 MiB, where each request carries far more data than a handshake, throughput drops from 952 to 731 MB/s at 1 connection and from 2,621 to 1,772 MB/s at 10. It also falls as connections are added (1,772, 1,301 and 1,014 MB/s at 10, 50 and 100), which plain HTTP didn't show. The cause isn't known yet.
-- **100 KiB on one connection is unexpectedly slow:** 205 requests/s, with p90 at 36 ms and p99 at 41 ms, against 7,567 requests/s over plain HTTP. curl shows the same on one connection (200 requests in 5.6 s), so it isn't caused by wrk. 1 KiB and 10 MiB on one connection don't show it. The cause isn't known yet.
+- **100 KiB on one connection is unexpectedly slow:** 205 requests/s, with p90 at 36 ms and p99 at 41 ms, against 7,567 requests/s over plain HTTP. curl shows the same on one connection (200 requests in 5.6 s), so it isn't caused by wrk. 1 KiB and 10 MiB on one connection don't show it. Turning off Nagle's algorithm fixes it (see [Stage 8: tuning](#stage-8-tuning)).
 - **Latencies above 4 connections don't include the wait for a worker.** Throughput × median latency gives about 4 requests in progress for 10 MiB at 100 connections (101 requests/s × 43.87 ms), against about 98 over plain HTTP. With TLS, a client can't send its request until a worker has done the handshake, so the time spent waiting in the queue falls before wrk starts its latency clock. These latencies can't be compared with the plain-HTTP ones.
 
 No errors in any of the 36 runs or the 3 `Connection: close` runs.
+
+## Stage 8: tuning
+
+Three experiments on the HTTPS server. Same setup as Stage 8: TLS, with a 10 s warm-up before each set and 3 runs of 30 s; the median is reported. Raw output is in `bench/results/stage8-nodelay/`, `stage8-ecdsa/` and `stage8-threads100/`. No errors in any run.
+
+### TCP_NODELAY
+
+The server now sets `TCP_NODELAY` on every accepted connection. OpenSSL writes a response as several TLS records with separate `send()` calls, and Nagle's algorithm can hold the last small record back until the client's delayed ACK arrives (up to about 40 ms).
+
+| File, 1 connection | Before (stage8-tls) | After (stage8-nodelay) |
+|---|---|---|
+| 100 KiB | 205 req/s, p90 35.96 ms | 5542 req/s, p90 0.19 ms |
+| 10 MiB | 73 req/s | 72 req/s |
+
+100 KiB on one connection is 27 times faster, and the 36 ms tail is gone, so Nagle's algorithm was the cause of the slowdown. It is still below plain HTTP (7,567 requests/s). 10 MiB doesn't change.
+
+### ECDSA certificate
+
+The RSA certificate was replaced with an ECDSA one (`mkcert -ecdsa`). curl now reports the signature as `id-ecPublicKey` instead of `RSASSA-PSS`. Test: 1 KiB, 10 connections, `-H "Connection: close"`, so every request needs a handshake.
+
+| | RSA (stage8-tls-close) | ECDSA (stage8-ecdsa) |
+|---|---|---|
+| Requests/s | 11835 | 11869 |
+| p50 / p99 | 0.05 ms / 0.11 ms | 0.05 ms / 0.11 ms |
+
+ECDSA doesn't help: the difference is 0.3%, within the spread between runs. (This run also has `TCP_NODELAY`.)
+
+### More workers than connections
+
+`--threads 100` instead of 4, with the ECDSA certificate and `TCP_NODELAY`. Test: 1 KiB, 100 connections, keep-alive.
+
+| | 4 workers (stage8-tls) | 100 workers (stage8-threads100) |
+|---|---|---|
+| Requests/s | 9909 | 129842 |
+| p50 / p99 | 0.11 ms / 0.36 ms | 0.75 ms / 4.70 ms |
+
+With 100 workers, throughput is 13 times higher. With 4 workers, the result matched the `Connection: close` run, because the server drops keep-alive when clients are waiting. With a worker for every connection, nothing waits, so each connection keeps its single handshake. Throughput × median latency gives about 98 requests in progress (129,842 × 0.75 ms), so all 100 connections are served. During the runs, the server's CPUs (0, 2, 4, 6) were 100% busy and wrk's CPUs (8-11) about 55% busy (sampled for 10 s in each run, `cpu.txt`), so this run is limited by the server, not by wrk.
