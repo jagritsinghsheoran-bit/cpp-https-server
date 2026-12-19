@@ -36,7 +36,7 @@ if (( quick )); then
     duration=5
     warmup=5
 fi
-base_url="http://localhost:8080/bench"
+base_url="https://localhost:8080/bench"
 out="bench/results/$label"
 
 # --- checks ---

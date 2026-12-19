@@ -1,6 +1,6 @@
 # Benchmarks
 
-**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server. With keep-alive (also stage 7), a single connection serves about 40,000 requests/s for 1 KiB files, 2.1× the thread pool without it. But a worker now stays with one connection until it ends, so with more connections than workers only 4 connections get answers; the keep-alive rows above 4 connections measure 4. After a fix (a 2 s idle timeout, and no keep-alive while other clients wait), all 100 connections are served again, at the thread pool's throughput, and a single connection keeps the keep-alive speed.
+**Summary:** The single-threaded server (stage 6) peaks at about 45,000 requests/s for small files and about 660–750 MB/s for large ones. Above 10 connections, throughput stays flat while latency grows in proportion to the number of connections, because requests wait in line for the one thread. A pool of 4 worker threads (stage 7) raises this to about 94,000 requests/s for small files and 2,200–2,700 MB/s for large ones. 10 MiB requests scale by 4×, with no timeouts at 100 connections. The small-file result may be limited by wrk, not the server. With keep-alive (also stage 7), a single connection serves about 40,000 requests/s for 1 KiB files, 2.1× the thread pool without it. But a worker now stays with one connection until it ends, so with more connections than workers only 4 connections get answers; the keep-alive rows above 4 connections measure 4. After a fix (a 2 s idle timeout, and no keep-alive while other clients wait), all 100 connections are served again, at the thread pool's throughput, and a single connection keeps the keep-alive speed. With HTTPS (stage 8), a single keep-alive connection still serves about 34,000 requests/s for 1 KiB files (15% less than plain HTTP), but a new TLS handshake for every request cuts 1 KiB throughput at 10 connections from about 78,000 to about 11,800 requests/s, and large files lose 24–32% to encryption.
 
 ## Setup
 
@@ -256,3 +256,94 @@ At 1 connection, requests/s: 1 KiB 40316, 100 KiB 7567, 10 MiB 96, the same as b
 - **A single connection keeps the keep-alive gain.** With no other clients, nothing is waiting, so the connection stays open: 1 KiB stays at about 40,000 requests/s, 2.1× the thread pool without keep-alive.
 - **1 KiB still shows the gap between throughput and latency** seen in the thread-pool run (100 ÷ 96,253 requests/s ≈ 1.04 ms per request against a median of 0.45 ms). Connections are opened and closed for each request again, so wrk's connection setup is back in the measurement.
 - **Errors:** none in any of the 36 runs.
+
+## Stage 8: TLS
+
+The server now serves HTTPS only. Each worker does the TLS handshake for its connection, then reads and writes through OpenSSL. Plain HTTP is refused.
+
+Changes from the keep-alive run after the starvation fix:
+
+- Date: 2026-12-19
+- Commit measured: 4cee3c1
+- OpenSSL (server): 4.1.0, 23 Oct 2026
+- TLS negotiated by curl: TLS 1.3, `TLS_AES_256_GCM_SHA384`, key exchange `X25519MLKEM768`, signature `RSASSA-PSS`
+- wrk is built with its own bundled OpenSSL 1.1.1i, which supports TLS 1.3 but not `X25519MLKEM768`, so wrk's handshakes use a different key exchange than curl's
+- Certificate: from mkcert, in `certs/`
+- URLs are `https://`; everything else matches stage 7 (same server command, wrk on CPUs 8-11 with `-t4`, or `-t1` at 1 connection)
+
+### 1 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 34398 | 37.0 | 0.03 ms | 0.03 ms | 0.03 ms | 0 |
+| 10 | 11824 | 12.7 | 0.05 ms | 0.05 ms | 0.11 ms | 0 |
+| 50 | 10435 | 11.2 | 0.07 ms | 0.19 ms | 0.29 ms | 0 |
+| 100 | 9909 | 10.6 | 0.11 ms | 0.21 ms | 0.36 ms | 0 |
+
+### 100 KiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 205 | 20.0 | 6.03 ms | 35.96 ms | 41.37 ms | 0 |
+| 10 | 7024 | 686.6 | 0.26 ms | 0.28 ms | 14.64 ms | 0 |
+| 50 | 6784 | 663.2 | 0.52 ms | 0.84 ms | 1.14 ms | 0 |
+| 100 | 6290 | 614.9 | 0.84 ms | 1.32 ms | 1.76 ms | 0 |
+
+### 10 MiB
+
+| Connections | Req/s | MB/s | p50 | p90 | p99 | Errors |
+|---|---|---|---|---|---|---|
+| 1 | 73 | 730.5 | 13.61 ms | 13.97 ms | 14.47 ms | 0 |
+| 10 | 177 | 1771.5 | 23.47 ms | 24.44 ms | 25.40 ms | 0 |
+| 50 | 131 | 1300.5 | 33.44 ms | 39.17 ms | 44.09 ms | 0 |
+| 100 | 101 | 1013.8 | 43.87 ms | 50.26 ms | 55.98 ms | 0 |
+
+### Compared with plain HTTP
+
+Plain HTTP is the stage 7 keep-alive run after the starvation fix (`bench/results/stage7-keepalive-fix`).
+
+1 KiB:
+
+| Connections | HTTP (req/s) | HTTPS (req/s) | HTTPS ÷ HTTP |
+|---|---|---|---|
+| 1 | 40316 | 34398 | 0.85 |
+| 10 | 86455 | 11824 | 0.14 |
+
+100 KiB:
+
+| Connections | HTTP (req/s, MB/s) | HTTPS (req/s, MB/s) | HTTPS ÷ HTTP |
+|---|---|---|---|
+| 1 | 7567, 739.8 | 205, 20.0 | 0.03 |
+| 10 | 21844, 2140.2 | 7024, 686.6 | 0.32 |
+
+10 MiB:
+
+| Connections | HTTP (req/s, MB/s) | HTTPS (req/s, MB/s) | HTTPS ÷ HTTP |
+|---|---|---|---|
+| 1 | 96, 952.3 | 73, 730.5 | 0.76 |
+| 10 | 262, 2621.4 | 177, 1771.5 | 0.68 |
+
+### Handshake cost
+
+With keep-alive, a connection does one handshake and then many requests, so the handshake hardly shows. To measure it, every request here uses a new connection: 1 KiB, 10 connections, `-H "Connection: close"`, 3 runs of 30 s (`bench/results/stage8-tls-close/`):
+
+```
+taskset -c 8-11 wrk -t4 -c10 -d30s --latency -H "Connection: close" https://localhost:8080/bench/1k.bin
+```
+
+| | Plain HTTP (stage 7 thread pool) | HTTPS | HTTPS ÷ HTTP |
+|---|---|---|---|
+| Requests/s (median) | 78283 | 11835 | 0.15 |
+| p50 / p99 | 0.06 ms / 0.09 ms | 0.05 ms / 0.11 ms | |
+
+Both close the connection after every request. The three HTTPS runs agree closely (11,824–11,863).
+
+### Observations
+
+- **A new handshake per request costs most of the small-file throughput.** With a new connection for every request, HTTPS serves 6.6 times fewer 1 KiB requests than plain HTTP (11,835 against 78,283 requests/s). wrk's latency doesn't include the handshake, so p50 hardly changes. The 1 KiB rows at 10, 50 and 100 connections (9,900–11,800 requests/s) match this run, because the server drops keep-alive when other clients are waiting (stage 7 fix), so each request needs a new connection and a new handshake.
+- **Keep-alive hides most of the handshake cost.** 1 KiB on one keep-alive connection does one handshake for the whole run and loses only 15% (34,398 against 40,316 requests/s).
+- **Large files lose 24–32% to encryption.** At 10 MiB, where each request carries far more data than a handshake, throughput drops from 952 to 731 MB/s at 1 connection and from 2,621 to 1,772 MB/s at 10. It also falls as connections are added (1,772, 1,301 and 1,014 MB/s at 10, 50 and 100), which plain HTTP didn't show. The cause isn't known yet.
+- **100 KiB on one connection is unexpectedly slow:** 205 requests/s, with p90 at 36 ms and p99 at 41 ms, against 7,567 requests/s over plain HTTP. curl shows the same on one connection (200 requests in 5.6 s), so it isn't caused by wrk. 1 KiB and 10 MiB on one connection don't show it. The cause isn't known yet.
+- **Latencies above 4 connections don't include the wait for a worker.** Throughput × median latency gives about 4 requests in progress for 10 MiB at 100 connections (101 requests/s × 43.87 ms), against about 98 over plain HTTP. With TLS, a client can't send its request until a worker has done the handshake, so the time spent waiting in the queue falls before wrk starts its latency clock. These latencies can't be compared with the plain-HTTP ones.
+
+No errors in any of the 36 runs or the 3 `Connection: close` runs.

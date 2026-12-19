@@ -2,11 +2,11 @@
 
 A from-scratch HTTPS server in modern C++ on Linux, exploring TCP sockets, HTTP/1.1, TLS, multithreading, and systems-level performance.
 
-The networking and HTTP layers are written by hand on top of the POSIX socket API. Cryptography will come from an established library (OpenSSL), not a custom implementation.
+The networking and HTTP layers are written by hand on top of the POSIX socket API. Cryptography comes from an established library (OpenSSL), not a custom implementation.
 
 ## Current status
 
-**Stage 7 complete: the server is multithreaded and keeps connections alive.** A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests. Next is TLS.
+**Stage 8 complete: the server serves HTTPS only (TLS 1.2 or newer, with OpenSSL).** It is multithreaded and keeps connections alive. A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests. Next is deployment.
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
@@ -19,6 +19,7 @@ The server parses HTTP/1.1 requests, decodes the target, and serves files from a
 - [Roadmap](#roadmap)
 - [Code structure](#code-structure)
   - [The thread pool](#the-thread-pool)
+  - [The `tls` library](#the-tls-library)
   - [The `net` library](#the-net-library)
   - [The `http` library](#the-http-library)
   - [The `files` library](#the-files-library)
@@ -44,6 +45,15 @@ cmake -S . -B build
 cmake --build build
 ```
 
+Create a local certificate with [mkcert](https://github.com/FiloSottile/mkcert) (once). The install line is for Arch-based systems; elsewhere, use your distro's `mkcert` package:
+
+```sh
+sudo pacman -S mkcert nss
+mkcert -install
+mkdir -p certs && mkcert -cert-file certs/cert.pem \
+  -key-file certs/key.pem localhost 127.0.0.1 ::1
+```
+
 Run:
 
 ```sh
@@ -52,7 +62,7 @@ Run:
 ./build/server --threads 8              # 8 worker threads
 ```
 
-Then open **`http://localhost:8080`** in a browser. Details are in [Build](#build) and [Run](#run).
+Then open **`https://localhost:8080`** in a browser. Details are in [Build](#build) and [Run](#run).
 
 ## Features
 
@@ -63,9 +73,10 @@ The server:
 - creates the listening socket in `make_listener()`: for each candidate address it creates a socket, sets `SO_REUSEADDR` so the server can restart immediately, binds and listens with a `SOMAXCONN` backlog, and moves on to the next candidate if any step fails
 - reports setup failures with the system's reason, for example `Could not create listening socket: Address already in use`, and exits
 - accepts clients on the main thread and logs each client's address; a failed `accept()` is logged with its reason and skipped
+- serves HTTPS only: TLS 1.2 minimum, TLS 1.3 preferred; the certificate and key are loaded once at startup, the TLS handshake is done by the worker thread that handles the connection, and plain HTTP is refused (the connection is closed without a response)
 - hands each connection to a thread pool: worker threads take connections from a shared queue and handle them in parallel, so a slow or idle client only occupies one worker; the number of workers defaults to the machine's hardware threads and can be set with `--threads`
 - gives each client a 5-second receive timeout (`SO_RCVTIMEO`), so an idle connection can't hold the server forever
-- reads each request with `read_request()`, which keeps receiving until the end of the headers (`\r\n\r\n`), however the request is split across TCP segments
+- reads each request with `read_request()`, which keeps reading decrypted data until the end of the headers (`\r\n\r\n`), however the request is split across TLS records and TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
 - parses the request with the `http` library and answers invalid requests with the matching status code
 - percent-decodes the request target and removes the query string (`/my%20page.html?v=2` → `/my page.html`)
@@ -75,7 +86,7 @@ The server:
 - builds responses from a `Response` struct with `build_response()`, which writes the status line, the headers, a computed `Content-Length` and a `Connection` header (`keep-alive` or `close`)
 - keeps the connection open for the next request: HTTP/1.1 by default, HTTP/1.0 only with `Connection: keep-alive`; it closes the connection after `Connection: close`, after an invalid request, after a pipelined request, when other clients are waiting for a worker, or when no new request arrives in time (5 s for the first request, 2 s between requests)
 - owns every socket through a `FileDescriptor` RAII class, and the `getaddrinfo()` result through a `std::unique_ptr`, so both are released automatically on every path, including errors
-- sends with `send_all()`, which keeps sending after a partial `send()`, and uses `MSG_NOSIGNAL` so a client that disconnects mid-send can't crash the server with `SIGPIPE`
+- sends with `TlsConnection::write_all()`, which keeps writing after a partial `SSL_write()`, and ignores `SIGPIPE`, so a client that disconnects mid-send can't crash the server
 
 ## Performance
 
@@ -89,7 +100,7 @@ Measured with `wrk` on a Release build (Intel Core i5-12450H: 4 performance core
 
 The single-threaded server stops gaining throughput from 10 connections on, and its latency grows in proportion to the number of connections, because requests wait in line for the one thread. With 4 workers on 4 cores, large files scale almost perfectly (4.0×): their cost is copying bytes, which the workers do in parallel. Small files reach about 2×, because the per-connection work done on the main thread (accepting, handing over to a worker) and TCP connection setup for every request now limit throughput; keep-alive targets this. Handing a connection to a worker costs about 4 µs: with a single worker, the pool reaches 38,202 req/s against 45,349 for the single-threaded server.
 
-Full results, method and the keep-alive measurements: [docs/benchmarks.md](docs/benchmarks.md).
+Full results, method and the keep-alive measurements: [docs/benchmarks.md](docs/benchmarks.md). The cost of HTTPS is measured in [Stage 8: TLS](docs/benchmarks.md#stage-8-tls).
 
 To rerun:
 
@@ -109,6 +120,7 @@ cpp-https-server/
 ├── CMakeLists.txt
 ├── LICENSE
 ├── README.md
+├── certs/                    # local certificate and key from mkcert (not committed)
 ├── bench/
 │   ├── run.sh                # runs the wrk benchmark grid
 │   ├── summarize.py          # turns wrk output into tables
@@ -120,14 +132,16 @@ cpp-https-server/
 │   ├── net.h                 # socket functions, ReadError
 │   ├── http.h                # Request, Response, methods, versions, parse errors
 │   ├── file_service.h        # FileError, path resolution, file reading
-│   └── thread_pool.h         # ThreadPool: worker threads and connection queue
+│   ├── thread_pool.h         # ThreadPool: worker threads and connection queue
+│   └── tls.h                 # TLS context, TlsConnection, TlsIoError
 ├── src/
 │   ├── server.cpp            # HTTP server: main(), handle_client(), option parsing
 │   ├── net.cpp               # socket code (net library)
 │   ├── FileDescriptor.cpp    # (net library)
 │   ├── http.cpp              # request parser, response builder (http library)
 │   ├── file_service.cpp      # files library
-│   └── thread_pool.cpp       # thread pool
+│   ├── thread_pool.cpp       # thread pool
+│   └── tls.cpp               # OpenSSL setup, handshake, encrypted I/O (tls library)
 └── www/                      # document root: the files the server serves
     ├── index.html
     ├── about.html
@@ -167,25 +181,30 @@ cpp-https-server/
   - [x] `--threads` option; the default follows the machine's hardware threads
   - [x] Benchmarked against the single-threaded baseline
   - [x] Keep-alive: several requests per connection
-- [ ] **8. TLS/HTTPS**: OpenSSL on the thread-pool server, with certificates from `mkcert` locally and Let's Encrypt in production; benchmarked with and without TLS
-- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option)
+- [x] **8. TLS/HTTPS**
+  - [x] OpenSSL on the thread-pool server: TLS 1.2 minimum, certificate and key loaded once at startup (`--cert`, `--key`)
+  - [x] `tls` library: `make_tls_context()`, `TlsConnection` for the handshake and encrypted reads and writes
+  - [x] Local certificates from `mkcert`
+  - [x] Benchmarked with and without TLS
+- [ ] **Deployment**: a live demo on a VPS (port 443, `--port` option, a Let's Encrypt certificate)
 - [ ] **9. `epoll` experiment** (separate branch, plain HTTP): an event loop with non-blocking sockets, benchmarked against the thread pool at up to 10,000 connections
 
 Stretch goals: parser fuzzing, graceful shutdown, caching headers (`ETag`, `304 Not Modified`), `sendfile()`, CI, a comparison with nginx, IPv6 support, TLS on the `epoll` version.
 
 ## Code structure
 
-The code is split into three libraries, a thread pool and the server program:
+The code is split into four libraries, a thread pool and the server program:
 
 ```
 server.cpp   main(), handle_client()                  ← what the server does
    ├── ThreadPool  worker threads, connection queue   ← who does the work
-   ├── net    sockets: listening, sending, receiving  ← how bytes move
+   ├── tls    certificate, handshake, encryption      ← how bytes are protected
+   ├── net    sockets: listening, reading requests    ← how bytes move
    ├── http   request parsing, response building      ← what the bytes mean
    └── files  path resolution, file reading           ← where the content comes from
 ```
 
-`main()` accepts connections and submits each one to the thread pool. A worker thread runs `handle_client()`, which asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
+`main()` accepts connections and submits each one to the thread pool. A worker thread runs `handle_client()`, which does the TLS handshake with `tls` and then serves the requests: it asks `net` for the request bytes, asks `http` to parse them, asks `files` for the file, and decides the response.
 
 ### The thread pool
 
@@ -199,17 +218,30 @@ server.cpp   main(), handle_client()                  ← what the server does
 
 The queue holds `FileDescriptor`s, which are move-only, so each connection is owned by exactly one worker and is closed automatically when the worker is done with it. One `std::mutex` protects the queue and the stop flag; it is held only to push or pop, never while a request is being handled. Idle workers sleep on a `std::condition_variable` instead of polling. The pool knows nothing about HTTP: it only calls the handler it was given.
 
+### The `tls` library
+
+`include/tls.h` and `src/tls.cpp` hold all OpenSSL code.
+
+| Function | Job |
+|---|---|
+| `make_tls_context(cert, key)` | Creates the server's `SSL_CTX` once at startup: TLS 1.2 minimum, loads the certificate chain and the private key, and checks that they match |
+| `TlsConnection::accept(ctx, fd)` | Creates the TLS state for an accepted socket and does the handshake |
+| `TlsConnection::read(buf, len)` | One `SSL_read()`: returns decrypted bytes |
+| `TlsConnection::write_all(buf, len)` | An `SSL_write()` loop that handles partial writes |
+| `TlsConnection::shutdown()` | Sends the TLS `close_notify` alert before the socket is closed |
+
+Read errors are a `TlsIoError`: `Closed` (the client closed the connection), `Timeout` (the receive timeout expired) or `Failed`. The `SSL_CTX` and each `SSL` are owned by `std::unique_ptr`s, so they are freed on every path. `read_request()` and `send_response()` now read and write through a `TlsConnection` instead of the socket.
+
 ### The `net` library
 
-`include/net.h`, `src/net.cpp` and the `FileDescriptor` class hold all socket code.
+`include/net.h`, `src/net.cpp` and the `FileDescriptor` class hold the socket code.
 
 | Function | Job |
 |---|---|
 | `call_getaddrinfo()` | Resolves the bind address |
 | `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
-| `read_request()` | Receives until the end of the headers, with the 8 KiB limit |
-| `recv_some()`, `send_all()` | One `recv()`; a `send()` loop that handles partial sends |
-| `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a `recv()` that waits too long fails with `EAGAIN` |
+| `read_request(conn)` | Reads through a `TlsConnection` until the end of the headers, with the 8 KiB limit |
+| `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a read that waits too long fails with `EAGAIN` |
 | `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
 
 ### The `http` library
@@ -254,6 +286,7 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 | Request bodies | Not read (`GET` and `HEAD` have none) |
 | Connections | Keep-alive: HTTP/1.1 by default, HTTP/1.0 with `Connection: keep-alive`; `Connection: close` ends it. Pipelining is not supported: the server answers the first request and closes |
 | Header size | Up to 8 KiB |
+| Transport | HTTPS only (TLS 1.2 or newer); plain HTTP is refused |
 
 ### Request validation
 
@@ -315,18 +348,22 @@ Functions that can fail return `std::expected` instead of `-1`:
 |---|---|---|
 | `call_getaddrinfo()` | address list (`addrinfo*`) | `getaddrinfo` code, printed with `gai_strerror()` |
 | `try_candidate()`, `make_listener()` | owned `FileDescriptor` | `errno`, printed with `strerror()` |
-| `send_all()` | nothing (all bytes sent) | `errno` |
-| `recv_some()` | bytes received (`0` = client closed) | `errno` |
-| `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, `Timeout` (`EAGAIN`/`EWOULDBLOCK` from the receive timeout), or `RecvFailed` with its `errno` |
+| `make_tls_context()` | owned `SSL_CTX` | a message with OpenSSL's reason |
+| `TlsConnection::accept()` | a `TlsConnection` after the handshake | a message with OpenSSL's reason |
+| `TlsConnection::read()` | bytes read | `TlsIoError`: `Closed`, `Timeout` (`EAGAIN`/`EWOULDBLOCK` from the receive timeout) or `Failed` |
+| `TlsConnection::write_all()` | nothing (all bytes written) | `TlsIoError::Failed` |
+| `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, `Timeout` or `RecvFailed`, mapped from `TlsIoError` |
 | `set_receive_timeout()` | nothing | `errno` |
 | `parse_request()` and its helpers | `Request` (method, target, decoded path, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
 | `resolve_path()` | the file's canonical path | `FileError`: `Forbidden` (403) or `NotFound` (404) |
 | `read_file()` | the file's contents | `FileError::ReadFailed` (500) |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; a failed handshake closes the connection; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
 
 ## Current limitations
 
+- HTTPS only: there is no plain-HTTP port and no redirect from `http://` to `https://` yet.
+- The certificate is loaded once at startup, so the server must be restarted after the certificate is renewed.
 - Each worker stays with one connection until it ends. To limit how long other clients wait, an idle keep-alive connection is closed after 2 s between requests (the first request still gets 5 s), and when other connections are waiting in the queue, the server answers the current request with `Connection: close` so the worker moves on. A waiting client can still wait up to 2 s for an idle connection to time out, and slow clients still hold a worker. More workers (`--threads`) raise this limit.
 - The connection queue has no size limit.
 - All connections are accepted by the main thread; for small files this single acceptor is now the main limit on throughput.
@@ -340,10 +377,12 @@ Each function captures `errno` immediately after the failing call. The caller de
 
 ## Requirements
 
-- Linux (the code uses the POSIX socket API plus Linux-specific `MSG_NOSIGNAL`)
+- Linux (the code uses the POSIX socket API)
 - A C++23 compiler (developed with Clang)
 - CMake 3.20 or newer
-- `curl` and `nc` (OpenBSD netcat) for testing: `sudo pacman -S curl openbsd-netcat` on Arch-based systems
+- OpenSSL 3.0 or newer, with its development files (`openssl` on Arch-based systems, `libssl-dev` on Debian and Ubuntu)
+- `mkcert` for a local certificate: `sudo pacman -S mkcert nss` on Arch-based systems
+- `curl` and the `openssl` command-line tool for testing
 - For benchmarks: `wrk` (from the AUR: `paru -S wrk`), `taskset` and Python 3
 
 ## Build
@@ -355,7 +394,7 @@ cmake -S . -B build      # once
 cmake --build build      # after every change
 ```
 
-This builds the `net`, `http` and `files` libraries and the server program `build/server`, which links all three libraries.
+This builds the `tls`, `net`, `http` and `files` libraries and the server program `build/server`, which links all four libraries.
 
 The default build type is **Debug**: debug information, no optimisation, and AddressSanitizer plus UndefinedBehaviorSanitizer, applied to the libraries and the server. If the program reads or writes memory it shouldn't, it stops immediately with a report naming the file and line. Sanitized builds are slower and reserve a very large amount of virtual address space (shown as `VIRT` in `top`); this is expected.
 
@@ -377,11 +416,14 @@ Start the server from the repository root:
 ./build/server --root path/to/site      # serves another folder
 ./build/server --threads 8              # 8 worker threads
 ./build/server --threads 8 --root site  # options can come in any order
+./build/server --cert my.pem --key my-key.pem  # another certificate
 ```
+
+`--cert` and `--key` default to `certs/cert.pem` and `certs/key.pem`. A missing certificate or key, or a key that doesn't match the certificate, stops the server at startup with `TLS setup failed: ...` and OpenSSL's reason.
 
 `--threads` accepts 1 to 1024; the default is `std::thread::hardware_concurrency()` (the number of hardware threads), or 4 if that is unknown. More threads than cores can help when workers spend time waiting on slow clients.
 
-At startup the server resolves the document root to an absolute path and prints it with the thread count (`Serving /home/.../www with 12 threads on http://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
+At startup the server resolves the document root to an absolute path and prints it with the thread count (`Serving /home/.../www with 12 threads on https://localhost:8080`). If the folder doesn't exist or isn't a directory, it prints `Document root not found` and exits. Because `www` is relative to the current directory, running `./server` from inside `build/` fails with that message instead of silently answering every request with `404`.
 
 Build and start in one step, so a failed build never leaves you testing the old binary:
 
@@ -389,40 +431,41 @@ Build and start in one step, so a failed build never leaves you testing the old 
 cmake --build build && ./build/server
 ```
 
-Then open **`http://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `http://localhost:8080/css/style.css`. Include the port, and type `http://` explicitly so the browser doesn't try HTTPS.
+Then open **`https://localhost:8080`** in a browser; it serves `www/index.html`. Any other file in `www/` is at its own path, for example `https://localhost:8080/css/style.css`. Include the port and `https://`; a plain `http://` request gets no response.
 
 To see the exact request and response, use `curl`:
 
 ```sh
-curl -v http://localhost:8080        # GET
-curl -I http://localhost:8080        # HEAD: headers only
+curl -v https://localhost:8080       # GET
+curl -I https://localhost:8080       # HEAD: headers only
 ```
 
-Lines starting with `>` are the request curl sent; lines starting with `<` are the server's status line and headers.
+`curl -v` also shows the TLS version and cipher. Lines starting with `>` are the request curl sent; lines starting with `<` are the server's status line and headers.
 
 ### Testing by hand
 
-Typing into `nc` sends `\n`, not the `\r\n` that HTTP requires, so these tests use `printf` (shown for `sh`/`bash`; `| head -1` prints just the status line). `--path-as-is` stops curl from removing the `..` itself before sending.
+`curl` checks status codes and headers. `--path-as-is` stops curl from removing the `..` itself before sending. For raw requests, `openssl s_client` opens a TLS connection and sends whatever it reads; `printf` supplies the `\r\n` line endings that HTTP requires (shown for `sh`/`bash`).
 
 ```sh
-# 200: valid request
-printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080 | head -1
-
-# 501: lowercase method
-printf 'get / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -N localhost 8080 | head -1
+# 200: status line and headers, then the page
+curl -i https://localhost:8080/
 
 # headers only
-curl -I http://localhost:8080/css/style.css
+curl -I https://localhost:8080/css/style.css
 
 # 404: missing file
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/nope.html
+curl -s -o /dev/null -w '%{http_code}\n' https://localhost:8080/nope.html
 
 # 403: path traversal
 curl -s -o /dev/null -w '%{http_code}\n' --path-as-is \
-  http://localhost:8080/../CMakeLists.txt
+  https://localhost:8080/../CMakeLists.txt
+
+# 501: raw request with a lowercase method
+printf 'get / HTTP/1.1\r\nHost: x\r\n\r\n' |
+  openssl s_client -connect localhost:8080 -quiet 2>/dev/null | head -1
 
 # idle connection: send nothing, the server closes it after 5 s
-nc localhost 8080
+openssl s_client -connect localhost:8080 -quiet
 ```
 
 The same pattern works for any request: change the request line or headers to try the other status codes (`400`, `431`, `505`), listed in [Status codes](#status-codes).

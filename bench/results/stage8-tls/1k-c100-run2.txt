@@ -1,0 +1,13 @@
+Running 30s test @ https://localhost:8080/bench/1k.bin
+  4 threads and 100 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   119.09us   68.00us   1.92ms   74.28%
+    Req/Sec     2.49k   140.45     2.61k    98.92%
+  Latency Distribution
+     50%  110.00us
+     75%  147.00us
+     90%  206.00us
+     99%  360.00us
+  298266 requests in 30.10s, 319.72MB read
+Requests/sec:   9909.24
+Transfer/sec:     10.62MB
