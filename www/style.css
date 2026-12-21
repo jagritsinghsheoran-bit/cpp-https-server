@@ -1089,6 +1089,8 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--a
   border-left: 4px solid var(--green);
 }
 .specimen pre { margin: 0; font-size: 0.82rem; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+/* a header value wraps whole onto its own line on a phone, never as "utf-" and "8" */
+[data-h] { white-space: nowrap; }
 .specimen figcaption { font-size: 1.05rem; font-style: italic; color: var(--on-dark-muted); margin-top: 0.9rem; }
 .k { color: var(--accent-2); }
 .d { color: var(--on-dark-muted); }

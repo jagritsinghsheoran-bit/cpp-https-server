@@ -768,14 +768,14 @@
       "3e6ac34|12-22|1799|9|Serve .xml as application/xml and .woff2 as font/woff2",
       "e55f4e3|12-22|1799|9|Shorten the README and move details into docs/"
     ];
-    var STAGES = { 1: "A socket", 2: "An echo server", 3: "Owning its resources", 4: "Speaking HTTP", 5: "Serving files", 6: "The first benchmark", 7: "Thread pool and keep-alive", 8: "HTTPS", 9: "Getting ready for this site" };
+    var STAGES = { 1: "A socket", 2: "An echo server", 3: "Owning its resources", 4: "Speaking HTTP", 5: "Serving files", 6: "The first benchmark", 7: "Thread pool and keep-alive", 8: "HTTPS", 9: "Ready for this site" };
     var STAGE_NOTE = {
       1: "A TCP server and a client: socket, bind, listen, accept, send. Nothing to measure yet.",
       2: "An echo server that copes with partial sends and clients that vanish.",
       3: "Sockets owned by an RAII class, errors returned as std::expected, and sanitizers on in debug builds (stage 0).",
       4: "It reads a request, parses it and answers in HTTP/1.1. Not benchmarked yet.",
       5: "It serves real files from a folder, and refuses paths that try to leave it. Not benchmarked yet.",
-      9: "Since stage 8: a --port option, request bodies, 405s, a 404 page and more MIME types, for this site. Not benchmarked since."
+      9: "Since stage 8: a --port option, request bodies, 405s, a 404 page and more MIME types. Not benchmarked since."
     };
     var RUNS = {
       "a75942d": { rps: 45349, note: "One thread, and a new connection for every request." },

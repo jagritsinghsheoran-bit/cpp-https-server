@@ -299,6 +299,7 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
 
     <h2 class="reveal">What it doesn’t do</h2>
     <p class="reveal">This site is shaped around the server’s limits. It sends no caching headers and no compression, and every new connection costs a handshake, so each page loads only a few files: one stylesheet, three self-hosted fonts and two or three scripts. The server also reads each file whole into memory, listens on IPv4 only, and needs a restart when the certificate renews. Next: an <code>epoll</code> event loop to compare with the thread pool, then caching headers and <code>sendfile()</code>.</p>
+    <p class="reveal">The frontend you’re looking at was designed and built with Claude (Anthropic): the layout, HTML, CSS, JavaScript, widgets and pixel art. The server under it is mine: every request, header and status code on this page, and the like counter.</p>
     <div class="keys reveal" style="margin-bottom: 5rem">
       <a class="key" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server"><span class="button_top">Read the README</span></a>
       <a class="key" href="/"><span class="button_top">Back to the start</span></a>
@@ -311,7 +312,7 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
   <div class="wrap">
     <div class="bigmark" aria-hidden="true" data-mark="JSS"></div>
     <div class="footline">
-      <span>Served by my own HTTPS server, with no framework and no build step.</span>
+      <span>Served by a C++ server I wrote. The frontend was designed and built with Claude (Anthropic).</span>
       <a class="rev" id="rev" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/commits/site" hidden><i aria-hidden="true"></i><span class="rev-text"></span></a>
       <a href="/">Back to the start</a>
     </div>

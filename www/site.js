@@ -212,6 +212,16 @@
       });
     }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
     reveals.forEach(function (el) { io.observe(el); });
+    /* Tab scrolls a control only just into view, often into the bottom strip the
+       observer ignores, so a focused control would sit there invisible: show it now */
+    document.addEventListener("focusin", function (e) {
+      for (var el = e.target; el && el.closest; el = el.parentElement) {
+        el = el.closest(".reveal:not(.in)");
+        if (!el) break;
+        el.classList.add("in");
+        io.unobserve(el);
+      }
+    });
   }
 
 
