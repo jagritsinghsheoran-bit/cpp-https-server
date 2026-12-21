@@ -1546,26 +1546,62 @@
           .finished.catch(function () {}).then(function () { m.remove(); });
       });
     };
-    /* Cupid's arrow: shoots in from the top left and sticks for a moment */
+    /* Cupid's arrow: shoots in from one of eight directions and sticks for a moment.
+       Two arrows are drawn by hand, one diagonal and one straight, each centred on
+       the point where it pierces and flying along +x (and +y for the diagonal);
+       quarter turns of them give the eight directions and keep every pixel square. */
+    var WOOD = "#e9dcc5", TIP = "#9cc6e8", FEATHER = "#ff8fa3";
+    var ARROWS = {
+      diagonal: { dir: [1, 1], from: 12, pixels: (function () {
+        var out = [];
+        for (var i = -9; i <= 7; i++) out.push([i, i, WOOD]);
+        [[8, 8], [5, 8], [6, 8], [7, 8], [8, 5], [8, 6], [8, 7]].forEach(function (q) { out.push([q[0], q[1], TIP]); });
+        for (var f = 1; f < 4; f++) { out.push([f - 9, f - 11, FEATHER]); out.push([f - 11, f - 9, FEATHER]); }
+        return out;
+      })() },
+      straight: { dir: [1, 0], from: 14, pixels: (function () {
+        var out = [];
+        for (var i = -8; i <= 7; i++) out.push([i, 0, WOOD]);
+        [[8, 0], [7, -1], [7, 1], [6, -2], [6, 2]].forEach(function (q) { out.push([q[0], q[1], TIP]); });
+        for (var f = 0; f < 3; f++) { out.push([-8 + f, -1, FEATHER]); out.push([-8 + f, 1, FEATHER]); }
+        out.push([-9, -2, FEATHER]); out.push([-9, 2, FEATHER]);
+        return out;
+      })() }
+    };
+    var lastWay = -1;
     var shoot = function () {
       if (arrowNow) arrowNow.remove(); /* a new arrow replaces the one still stuck in */
+      var way;
+      do { way = Math.floor(Math.random() * 8); } while (way === lastWay);
+      lastWay = way;
+      var shape = ARROWS[way < 4 ? "diagonal" : "straight"], turns = way % 4;
+      /* where it goes in: the middle of the heart, give or take a pixel */
+      var hitX = 6 + Math.floor(Math.random() * 3) - 1, hitY = 5 + Math.floor(Math.random() * 3) - 1;
+      var outer = document.createElementNS(SVGNS, "g");
+      outer.setAttribute("transform", "translate(" + hitX + " " + hitY + ") rotate(" + turns * 90 + ")");
       var g = document.createElementNS(SVGNS, "g");
-      fx.appendChild(g);
-      arrowNow = g;
-      for (var i = 1; i < 18; i++) dot(i, i, g, "#e9dcc5");                                   /* shaft */
-      [[18, 18], [15, 18], [16, 18], [17, 18], [18, 15], [18, 16], [18, 17]].forEach(function (q) { dot(q[0], q[1], g, "#9cc6e8"); }); /* tip */
-      for (var f = 1; f < 4; f++) { dot(f + 1, f - 1, g, "#ff8fa3"); dot(f - 1, f + 1, g, "#ff8fa3"); } /* feathers */
-      /* in fast, stuck for a beat, then gone; the heart jolts when it hits */
-      g.animate([{ transform: "translate(-16px, -16px)", opacity: 0, easing: "linear" },
-        { transform: "translate(-12px, -12px)", opacity: 1, offset: 0.1, easing: "cubic-bezier(0.5, 0, 0.9, 0.4)" },
-        { transform: "translate(-4px, -4px)", opacity: 1, offset: 0.25 }, { transform: "translate(-4px, -4px)", opacity: 1, offset: 0.78, easing: "ease-in" },
-        { transform: "translate(-2px, -2px)", opacity: 0 }], { duration: 620, fill: "forwards" })
-        .finished.catch(function () {}).then(function () { g.remove(); if (arrowNow === g) arrowNow = null; });
+      outer.appendChild(g);
+      shape.pixels.forEach(function (q) { dot(q[0], q[1], g, q[2]); });
+      fx.appendChild(outer);
+      arrowNow = outer;
+      var dx = shape.dir[0], dy = shape.dir[1], far = shape.from, near = far * 0.75;
+      var at = function (d) { return "translate(" + -dx * d + "px, " + -dy * d + "px)"; };
+      /* in fast, stuck for a beat, then gone */
+      g.animate([{ transform: at(far), opacity: 0, easing: "linear" },
+        { transform: at(near), opacity: 1, offset: 0.1, easing: "cubic-bezier(0.5, 0, 0.9, 0.4)" },
+        { transform: at(0), opacity: 1, offset: 0.25 }, { transform: at(0), opacity: 1, offset: 0.78, easing: "ease-in" },
+        { transform: at(-2), opacity: 0 }], { duration: 620, fill: "forwards" })
+        .finished.catch(function () {}).then(function () { outer.remove(); if (arrowNow === outer) arrowNow = null; });
+      /* the heart is knocked the way the arrow was flying */
+      var kx = dx, ky = dy;
+      for (var t = 0; t < turns; t++) { var k = kx; kx = -ky; ky = k; }
+      var len = Math.sqrt(kx * kx + ky * ky);
+      kx = kx / len * 4; ky = ky / len * 4;
       setTimeout(function () {
-        if (arrowNow !== g) return;
+        if (arrowNow !== outer) return;
         if (squash) squash.cancel();
-        squash = heartArt.animate([{ transform: "none" }, { transform: "translate(4px, 3px) scale(0.92)", offset: 0.3 },
-          { transform: "translate(-1px, -1px) scale(1.04)", offset: 0.65 }, { transform: "none" }], { duration: 300, easing: "ease-out" });
+        squash = heartArt.animate([{ transform: "none" }, { transform: "translate(" + kx + "px, " + ky + "px) scale(0.92)", offset: 0.3 },
+          { transform: "translate(" + -kx / 4 + "px, " + -ky / 4 + "px) scale(1.04)", offset: 0.65 }, { transform: "none" }], { duration: 300, easing: "ease-out" });
         burst(true, 9);
       }, 155);
     };
