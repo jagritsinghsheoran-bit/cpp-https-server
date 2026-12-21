@@ -39,8 +39,8 @@
 <link rel="preload" href="/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/cormorant-garamond-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<script src="/lenis.min.js" defer></script>
 <script src="/site.js" defer></script>
+<script src="/visit.js" defer></script>
 <script src="/server-lab.js" defer></script>
 </head>
 <body>
@@ -298,7 +298,7 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
   <div class="article">
 
     <h2 class="reveal">What it doesn’t do</h2>
-    <p class="reveal">This site is shaped around the server’s limits. It sends no caching headers and no compression, and every new connection costs a handshake, so the site keeps to a few files: one stylesheet, one script, and a second script only on this page. It also reads each file whole into memory, listens on IPv4 only, and needs a restart when the certificate renews. Some of that is next: an <code>epoll</code> event loop to compare against the thread pool, then caching headers and <code>sendfile()</code>.</p>
+    <p class="reveal">This site is shaped around the server’s limits. It sends no caching headers and no compression, and every new connection costs a handshake, so the site keeps to a few small files: one stylesheet, three self-hosted fonts, one shared script, and a script of its own for each page. It also reads each file whole into memory, listens on IPv4 only, and needs a restart when the certificate renews. Some of that is next: an <code>epoll</code> event loop to compare against the thread pool, then caching headers and <code>sendfile()</code>.</p>
     <div class="keys reveal" style="margin-bottom: 5rem">
       <a class="key" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server"><span class="button_top">Read the README</span></a>
       <a class="key" href="/"><span class="button_top">Back to the start</span></a>

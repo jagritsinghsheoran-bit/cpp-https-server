@@ -1,296 +1,14 @@
-/* jagritsheoran.dev: everything that moves or reacts on the site.
+/* jagritsheoran.dev: what every page shares (theme, menu, scrolling, the
+   landscape, the last-updated line, the focus ring). Each page adds its own
+   script for the rest.
    Plain JavaScript, no framework, no build step. */
 (function () {
   "use strict";
   var root = document.documentElement;
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /* ---------- pixel art ----------
-     Each picture is a grid of characters: "." is empty, "#" is the ink colour,
-     "+" brass, "o" the light fill, "*" a green LED. Drawn as crisp SVG rects. */
-  var ART = {
-    laptop: [
-      "................",
-      "..############..",
-      "..#oooooooooo#..",
-      "..#o++oo+++oo#..",
-      "..#oooooooooo#..",
-      "..#o+++o++ooo#..",
-      "..#oooooooooo#..",
-      "..#o++++ooooo#..",
-      "..#oooooooooo#..",
-      "..############..",
-      ".##############.",
-      "################",
-      ".##############."
-    ],
-    server: [
-      "...##########...",
-      "...#oooooooo#...",
-      "...#o+o+ooo*#...",
-      "...#oooooooo#...",
-      "...##########...",
-      "...#oooooooo#...",
-      "...#o+o+ooo*#...",
-      "...#oooooooo#...",
-      "...##########...",
-      "...#oooooooo#...",
-      "...#o+o+ooo*#...",
-      "...#oooooooo#...",
-      "...##########...",
-      "....#......#....",
-      "...###....###..."
-    ],
-    packet: [
-      "########",
-      "##oooo##",
-      "#o#oo#o#",
-      "#oo##oo#",
-      "#oooooo#",
-      "########"
-    ],
-    page: [
-      "#####.",
-      "#ooo##",
-      "#o++o#",
-      "#oooo#",
-      "#o++o#",
-      "#oooo#",
-      "######"
-    ],
-    cpp: [
-      ".......####.......",
-      ".....########.....",
-      "...############...",
-      ".################.",
-      ".###oooo#########.",
-      ".##oo##oo########.",
-      ".#oo#############.",
-      ".#oo######+###+##.",
-      ".#oo#####+++#+++#.",
-      ".#oo######+###+##.",
-      ".##oo##oo########.",
-      ".###oooo#########.",
-      ".################.",
-      "...############...",
-      ".....########.....",
-      ".......####......."
-    ],
-    hammer: [
-      "................",
-      "...##########...",
-      "...##########...",
-      "...#++++++++#...",
-      "...##########...",
-      ".......##.......",
-      ".......##.......",
-      ".......##.......",
-      ".......##.......",
-      ".......##.......",
-      ".......##.......",
-      ".......##.......",
-      "......####......",
-      "......####......"
-    ],
-    gear: [
-      "................",
-      ".......##.......",
-      "...#..####..#...",
-      "..############..",
-      "...##########...",
-      "...###....###...",
-      "..###......###..",
-      ".####......####.",
-      ".####......####.",
-      "..###......###..",
-      "...###....###...",
-      "...##########...",
-      "..############..",
-      "...#..####..#...",
-      ".......##......."
-    ],
-    branch: [
-      "....##..........",
-      "...#++#.........",
-      "...#++#....##...",
-      "....##....#++#..",
-      "....#.....#++#..",
-      "....#......##...",
-      "....#......#....",
-      "....#.....#.....",
-      "....#....#......",
-      "....#..##.......",
-      "....###.........",
-      "....##..........",
-      "...#++#.........",
-      "...#++#.........",
-      "....##.........."
-    ],
-    penguin: [
-      "......####......",
-      ".....######.....",
-      ".....#o##o#.....",
-      ".....##++##.....",
-      "....##oooo##....",
-      "....#oooooo#....",
-      "...##oooooo##...",
-      "...#oooooooo#...",
-      "...#oooooooo#...",
-      "...##oooooo##...",
-      "....##oooo##....",
-      "...++######++...",
-      "..+++......+++.."
-    ],
-    padlock: [
-      ".....######.....",
-      "....##....##....",
-      "....#......#....",
-      "....#......#....",
-      "....#......#....",
-      "..############..",
-      "..#++++++++++#..",
-      "..#++++##++++#..",
-      "..#++++##++++#..",
-      "..#+++++#++++#..",
-      "..#++++++++++#..",
-      "..############.."
-    ],
-    stopwatch: [
-      "......####......",
-      ".......##.......",
-      ".....######.....",
-      "....##....##....",
-      "...#........#...",
-      "..#.....+....#..",
-      "..#.....+....#..",
-      "..#.....+++..#..",
-      "..#..........#..",
-      "..#..........#..",
-      "...#........#...",
-      "....##....##....",
-      ".....######....."
-    ],
-    magnifier: [
-      "...######.......",
-      "..#......#......",
-      ".#..+..+..#.....",
-      ".#...++...#.....",
-      ".#..++++..#.....",
-      ".#...++...#.....",
-      "..#......#......",
-      "...######.##....",
-      "..........###...",
-      "...........###..",
-      "............###.",
-      ".............##."
-    ],
-    editor: [
-      "################",
-      "#oooooooooooooo#",
-      "################",
-      "#..............#",
-      "#.+++..####....#",
-      "#...+++..###...#",
-      "#.+++..#####...#",
-      "#..............#",
-      "#.####..++.....#",
-      "#..............#",
-      "#..............#",
-      "################"
-    ],
-    window: [
-      "################",
-      "#oooooooooo#+#+#",
-      "################",
-      "#......##......#",
-      "#......##......#",
-      "#......##......#",
-      "################",
-      "#......##......#",
-      "#......##......#",
-      "#......##......#",
-      "#......##......#",
-      "################"
-    ],
-    snake: [
-      "................",
-      "...........###..",
-      "..........#o#o#.",
-      "..........#ooo#+",
-      "...........#o#.+",
-      "..####....#o#...",
-      ".#oooo#..#o#....",
-      "#o####o##o#.....",
-      "#o#..#oooo#.....",
-      ".#....####......",
-      "................",
-      "................"
-    ],
-    cup: [
-      ".....+..+..+....",
-      "....+..+..+.....",
-      "................",
-      "..##########....",
-      "..#oooooooo####.",
-      "..#oooooooo#..#.",
-      "..#oooooooo#..#.",
-      "..#oooooooo####.",
-      "...#oooooo#.....",
-      "....######......",
-      ".############...",
-      "................"
-    ],
-    clang: [
-      "................",
-      ".....######.....",
-      "....#oooooo#....",
-      "...#oo####oo#...",
-      "...#oo#..#++#...",
-      "...#oo#..####...",
-      "...#oo#.........",
-      "...#oo#..####...",
-      "...#oo#..#++#...",
-      "...#oo####oo#...",
-      "....#oooooo#....",
-      ".....######....."
-    ],
-    question: [
-      ".....######.....",
-      "....##....##....",
-      "....##....##....",
-      "..........##....",
-      ".........##.....",
-      "........##......",
-      ".......##.......",
-      ".......##.......",
-      "................",
-      ".......##.......",
-      ".......##......."
-    ]
-  };
-  var CLASS = { "#": "c1", "+": "c2", "o": "c3", "*": "c4" };
-
-  function pixelSvg(rows, scale) {
-    var w = rows[0].length, h = rows.length, out = "";
-    for (var y = 0; y < h; y++) {
-      var row = rows[y], x = 0;
-      while (x < w) {
-        var ch = row[x];
-        if (ch === "." || !CLASS[ch]) { x++; continue; }
-        var run = 1;
-        while (x + run < w && row[x + run] === ch) run++;
-        out += '<rect class="' + CLASS[ch] + '" x="' + x + '" y="' + y + '" width="' + run + '" height="1"/>';
-        x += run;
-      }
-    }
-    return '<svg viewBox="0 0 ' + w + " " + h + '" width="' + w * scale + '" height="' + h * scale +
-      '" aria-hidden="true" focusable="false">' + out + "</svg>";
-  }
-  function paint(el) {
-    var art = ART[el.getAttribute("data-pix")];
-    if (art) el.innerHTML = pixelSvg(art, Number(el.getAttribute("data-scale")) || 3);
-  }
-  document.querySelectorAll("[data-pix]").forEach(paint);
+  /* the few helpers the page scripts share */
+  window.site = {};
 
   /* ---------- theme ----------
      The browser cross-fades a snapshot of the old theme into the new one
@@ -311,6 +29,7 @@
         .then(function () { root.classList.remove("theme-vt"); });
     });
   }
+
 
   /* ---------- the menu on small screens ----------
      A phone has room in the top bar for Contact and the theme switch only, so
@@ -362,11 +81,11 @@
     document.addEventListener("keydown", function (e) { if (menuOpen && e.key === "Escape") setMenu(false, true); });
   }
 
+
   /* ---------- scrolling: the top bar's hairline and the back-to-top button ----------
      Neither listens to scroll events. Two invisible markers sit at the top of the
      page, and the browser reports when they leave the screen; reading the scroll
      position on every scroll event would make it lay the page out again each time. */
-  var lenis = null;
   var head = document.querySelector(".site-head");
   var toTop = document.createElement("button");
   toTop.type = "button";
@@ -381,8 +100,10 @@
       var home = document.querySelector(".home-key");
       if (home) home.focus({ preventScroll: true }); /* keyboard users carry on from the top */
     };
-    if (lenis) lenis.scrollTo(0, { duration: 1.1, onComplete: land });
-    else { window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" }); land(); }
+    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    /* focus moves once the scroll has finished, or it would jump there */
+    if (reduce || window.scrollY === 0 || !("onscrollend" in window)) land();
+    else window.addEventListener("scrollend", land, { once: true });
   });
   var marker = function (height) {
     var m = document.createElement("div");
@@ -450,6 +171,7 @@
     }
   }
 
+
   /* ---------- starfield (idea and animation from Uiverse.io by jaykdoe, MIT) ---------- */
   function rng(seed) {
     return function () {
@@ -478,10 +200,6 @@
     });
   }
 
-  /* ---------- smooth scroll (Lenis) ---------- */
-  if (!reduce && window.Lenis) {
-    lenis = new window.Lenis({ autoRaf: true, anchors: true });
-  }
 
   /* ---------- reveal on scroll ---------- */
   var reveals = document.querySelectorAll(".reveal");
@@ -496,109 +214,18 @@
     reveals.forEach(function (el) { io.observe(el); });
   }
 
-  /* ---------- the timing bar ---------- */
-  function fmt(ms) { return ms < 10 ? ms.toFixed(1) : String(Math.round(ms)); }
-
-  function drawTiming(n, headline, delay) {
-    delay = delay || 0;
-    var bar = document.getElementById("bar");
-    if (!bar || !n || !n.responseEnd) return null;
-    var tlsStart = n.secureConnectionStart > 0 ? n.secureConnectionStart : n.connectEnd;
-    var phases = [
-      ["lookup", "Finding the server", n.domainLookupStart, n.domainLookupEnd],
-      ["connect", "Opening a connection", n.connectStart, tlsStart],
-      ["tls", "TLS handshake", tlsStart, n.connectEnd],
-      ["wait", "Waiting for the reply", n.requestStart, n.responseStart],
-      ["receive", "Receiving the page", n.responseStart, n.responseEnd]
-    ].filter(function (p) { return p[3] - p[2] > 0.05; });
-    if (!phases.length) return null;
-    /* start at the first thing that took time, so a reused connection doesn't leave a blank stretch */
-    var t0 = phases[0][2], total = n.responseEnd - t0;
-    if (total <= 0) return null;
-
-    var legend = document.getElementById("legend"), DRAW = 1600, tls = 0;
-    bar.classList.remove("drawn");
-    bar.innerHTML = "";
-    legend.innerHTML = "";
-    phases.forEach(function (p, i) {
-      var len = p[3] - p[2];
-      if (p[0] === "tls") tls = len;
-      var seg = document.createElement("span");
-      seg.className = "seg c-" + p[0];
-      seg.style.left = ((p[2] - t0) / total * 100) + "%";
-      seg.style.width = "max(4px, " + (len / total * 100) + "%)";
-      seg.style.transitionDelay = Math.round((p[2] - t0) / total * DRAW * 0.8) + "ms";
-      seg.style.transitionDuration = Math.max(500, Math.round(len / total * DRAW)) + "ms";
-      bar.appendChild(seg);
-      var li = document.createElement("li");
-      li.style.animationDelay = (delay + 150 + i * 90) + "ms";
-      li.innerHTML = '<i class="c-' + p[0] + '"></i>' + p[1] + '<span class="ms">' + fmt(len) + " ms</span>";
-      legend.appendChild(li);
-    });
-
-    document.getElementById("visit-head").innerHTML = headline.replace("%", "<b>" + fmt(total) + " ms</b>");
-    bar.hidden = false;
-    void bar.offsetWidth; /* restart the draw */
-    if (delay) setTimeout(function () { bar.classList.add("drawn"); }, delay);
-    else requestAnimationFrame(function () { bar.classList.add("drawn"); });
-    return { tls: tls };
-  }
-
-  function setNote(tls, firstVisit) {
-    var note = document.getElementById("visit-note");
-    if (!note) return;
-    var link = note.getAttribute("data-link");
-    var text = tls > 0
-      ? "The handshake was done by one of my server’s worker threads, before it read a single byte of your request."
-      : firstVisit
-        ? "Your browser reused a connection it already had open, so there was no handshake this time."
-        : "That one reused the open connection, so there was no handshake: the bar is the server reading your request and sending the page.";
-    note.innerHTML = text + (link ? ' <a href="' + link + '">What happens in each step</a>' : "");
-  }
-
-  /* the packet: glides to the server and comes back as a page */
-  var packet = document.getElementById("packet");
-  var GLIDE = "cubic-bezier(0.65, 0, 0.35, 1)";
-  function sendPacket() {
-    if (!packet || reduce || !packet.animate) return Promise.resolve();
-    var dist = Math.max(0, packet.parentElement.clientWidth - packet.offsetWidth);
-    packet.setAttribute("data-pix", "packet"); paint(packet);
-    packet.getAnimations().forEach(function (a) { a.cancel(); });
-    return packet.animate(
-      [{ transform: "translate(0, -50%)" }, { transform: "translate(" + dist + "px, -50%)" }],
-      { duration: 1100, easing: GLIDE, fill: "forwards" }).finished
-      .then(function () {
-        return packet.animate([{ opacity: 1, transform: "translate(" + dist + "px, -50%)" }, { opacity: 0, transform: "translate(" + dist + "px, -50%) scale(0.6)" }],
-          { duration: 260, easing: "ease-in", fill: "forwards" }).finished;
-      }).then(function () {
-        packet.setAttribute("data-pix", "page"); paint(packet);
-        return packet.animate(
-          [{ opacity: 0, transform: "translate(" + dist + "px, -50%) scale(0.6)" },
-           { opacity: 1, transform: "translate(" + (dist * 0.92) + "px, -50%) scale(1)", offset: 0.15 },
-           { opacity: 1, transform: "translate(0, -50%) scale(1)" }],
-          { duration: 1100, easing: GLIDE, fill: "forwards" }).finished;
-      });
-  }
-
-  /* everything is laid out at once, before the hero shows, so nothing below it
-     moves later; only the drawing waits (the bar fills, the legend fades in) */
-  function firstDraw(delay) {
-    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
-    if (location.protocol !== "https:" || !nav) return;
-    var r = drawTiming(nav, document.getElementById("visit-head").getAttribute("data-headline") || "This page took % to reach you.", delay);
-    if (r) setNote(r.tls, true);
-    setTimeout(sendPacket, delay);
-  }
 
   /* ---------- the page-load moment ----------
      Wait for the fonts (so nothing jumps when they swap in), then let the hero
-     rise in order, then draw this visit's timings. */
+     rise in order. */
   var hero = document.querySelector(".hero");
   var started = false;
   function start() {
     if (started) return;
     started = true;
-    if (document.getElementById("bar")) firstDraw(reduce ? 0 : 650);
+    /* visit.js lays out this visit's timings here, before the hero is shown,
+       so nothing moves once it is */
+    document.dispatchEvent(new Event("hero-start"));
     if (hero) hero.classList.add("ready");
   }
   function whenLoaded(fn) {
@@ -612,129 +239,6 @@
     whenLoaded(start);
   }
 
-  /* "Send another request": a real request to the server, timed the same way */
-  var again = document.getElementById("again");
-  if (again) {
-    again.addEventListener("click", function () {
-      if (again.disabled) return;
-      again.disabled = true;
-      var url = location.pathname + "?again=" + Date.now(); /* the server ignores the query string */
-      var trip = sendPacket();
-      fetch(url, { cache: "no-store" }).then(function (res) { return res.text(); }).then(function () {
-        var entries = performance.getEntriesByName(new URL(url, location.href).href);
-        var r = drawTiming(entries[entries.length - 1], "That request took %.");
-        if (r) setNote(r.tls, false);
-      }).catch(function () {}).then(function () { return trip; })
-        .then(function () { again.disabled = false; });
-    });
-  }
-
-  /* ---------- live request and response details ---------- */
-  document.querySelectorAll("[data-r]").forEach(function (s) {
-    var v = { path: location.pathname, host: location.host, ua: navigator.userAgent }[s.getAttribute("data-r")];
-    if (v) s.textContent = v;
-  });
-  var slots = document.querySelectorAll("[data-h]");
-  if (slots.length) {
-    fetch(location.pathname, { method: "HEAD", cache: "no-store" }).then(function (r) {
-      slots.forEach(function (s) {
-        var v = r.headers.get(s.getAttribute("data-h"));
-        if (v) s.textContent = v;
-      });
-    }).catch(function () {});
-  }
-
-  /* ---------- the search engine replay ----------
-     The terminal holds the finished output, so it reads fine without JS or
-     with reduced motion. Otherwise it plays the run once when it scrolls into
-     view: commands are typed, the progress bar fills, results come in. */
-  var demo = document.getElementById("search-demo");
-  if (demo && !reduce && "IntersectionObserver" in window) {
-    var lines = demo.querySelectorAll(".t-l");
-    var replay = demo.querySelector(".term-replay");
-    var barEl = demo.querySelector(".t-bar");
-    var BAR_DONE = barEl.textContent;
-    var typed = demo.querySelectorAll(".t-type");
-    typed.forEach(function (t) { t.setAttribute("data-full", t.textContent); });
-    var run = 0;
-
-    var wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
-    var typeInto = function (el, id) {
-      var full = el.getAttribute("data-full"), i = 0;
-      el.textContent = "";
-      el.classList.add("caret");
-      return new Promise(function (ok) {
-        (function next() {
-          if (id !== run) return ok();
-          if (i >= full.length) { el.classList.remove("caret"); return ok(); }
-          el.textContent = full.slice(0, ++i);
-          setTimeout(next, 45 + Math.random() * 45);
-        })();
-      });
-    };
-    var fillBar = function (id) {
-      var t0 = performance.now(), DUR = 1300;
-      return new Promise(function (ok) {
-        (function frame(now) {
-          if (id !== run) return ok();
-          var k = Math.min(1, (now - t0) / DUR), e = 1 - Math.pow(1 - k, 2);
-          var n = Math.round(e * 30), docs = Math.round(e * 10000);
-          barEl.textContent = "[" + "#".repeat(n) + " ".repeat(30 - n) + "] " +
-            String(Math.round(e * 100)).padStart(3) + "%  " + String(docs).padStart(5) + " / 10000";
-          if (k < 1) requestAnimationFrame(frame); else { barEl.textContent = BAR_DONE; ok(); }
-        })(t0);
-      });
-    };
-
-    var play = function () {
-      var id = ++run;
-      replay.classList.remove("on");
-      demo.classList.add("playing");
-      lines.forEach(function (l) { l.classList.remove("shown"); });
-      typed.forEach(function (t) { t.textContent = ""; });
-      var show = function (i) { if (id === run) lines[i].classList.add("shown"); };
-      var p = wait(250);
-      lines.forEach(function (line, i) {
-        p = p.then(function () {
-          if (id !== run) return;
-          show(i);
-          var t = line.querySelector(".t-type");
-          if (t) return typeInto(t, id).then(function () { return wait(260); });
-          if (line.querySelector(".t-bar")) return fillBar(id).then(function () { return wait(150); });
-          return wait(i > 6 ? 110 : 200);
-        });
-      });
-      p.then(function () { if (id === run) { replay.hidden = false; replay.classList.add("on"); } });
-    };
-
-    var seen = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting) { seen.disconnect(); play(); }
-    }, { threshold: 0.45 });
-    demo.classList.add("playing"); /* hide the lines until it plays */
-    seen.observe(demo);
-    replay.addEventListener("click", play);
-  }
-
-  /* ---------- copy the email address ---------- */
-  document.querySelectorAll(".copy-mail").forEach(function (btn) {
-    var msg = btn.querySelector(".copy-msg"), timer = null;
-    btn.addEventListener("click", function () {
-      var text = btn.getAttribute("data-copy");
-      var done = function (ok) {
-        msg.textContent = ok ? "Copied" : "Select and copy it";
-        btn.classList.add("copied");
-        clearTimeout(timer);
-        timer = setTimeout(function () { btn.classList.remove("copied"); }, 1800);
-        if (!ok) { /* fall back to selecting the address so it can be copied by hand */
-          var r = document.createRange(); r.selectNodeContents(btn.querySelector(".copy-addr"));
-          var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-        }
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
-      } else done(false);
-    });
-  });
 
   /* ---------- landscape ----------
      A valley under the hero: mountains, hills, forest, a village with a windmill,
@@ -1463,258 +967,8 @@
     }
   }
 
-  /* ---------- likes ----------
-     The heart in the footer. The count comes from my server (GET /api/likes)
-     and each like is a POST to the same address, which adds one and answers
-     with the new total. The count goes up the moment you press, then settles
-     on the server's number, which includes everyone else's likes too. There is
-     one like per browser, remembered here; the API has no way to take one back.
-     If the API can't be reached (the site served from somewhere else, or
-     offline), the card stays hidden. */
-  var likes = document.getElementById("likes");
-  if (likes && window.fetch) {
-    var heartBtn = document.getElementById("heart"), heartArt = heartBtn.querySelector(".heart-art");
-    var numBox = document.getElementById("like-num"), unit = document.getElementById("like-unit");
-    var note = document.getElementById("like-note"), noteHome = note.innerHTML, noteTimer = 0;
-    var LIKES_API = "/api/likes", LIKED_KEY = "liked-v1";
-    var count = null, busy = false, fetchedAt = 0;
-    var nf = new Intl.NumberFormat("en-IN");
-    var soft = "cubic-bezier(0.16, 1, 0.3, 1)";
-    var setLiked = function (on) {
-      heartBtn.classList.toggle("liked", on);
-      heartBtn.setAttribute("aria-pressed", on ? "true" : "false");
-      heartBtn.setAttribute("aria-label", on ? "You liked this site" : "Like this site");
-    };
-    var liked = false;
-    try { liked = localStorage.getItem(LIKED_KEY) === "1"; } catch (e) {}
-    setLiked(liked);
 
-    /* the number rolls: up when it grows, down when it shrinks */
-    var showCount = function (n) {
-      if (n === count) return;
-      var grow = count === null || n > count, first = count === null;
-      count = n;
-      unit.textContent = n === 1 ? "like" : "likes";
-      var old = numBox.lastElementChild, next = document.createElement("span");
-      next.textContent = nf.format(n);
-      if (first || reduce || !old || !old.animate) { numBox.replaceChildren(next); return; }
-      numBox.appendChild(next);
-      var out = grow ? "-75%" : "75%", inn = grow ? "75%" : "-75%";
-      old.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(" + out + ")", opacity: 0 }],
-        { duration: 420, easing: soft, fill: "forwards" }).finished.catch(function () {}).then(function () { old.remove(); });
-      next.animate([{ transform: "translateY(" + inn + ")", opacity: 0 }, { transform: "none", opacity: 1 }],
-        { duration: 560, easing: soft });
-    };
-    var say = function (text, ms) {
-      clearTimeout(noteTimer);
-      note.textContent = text;
-      noteTimer = setTimeout(function () { note.innerHTML = noteHome; }, ms);
-    };
-    var load = function () {
-      return fetch(LIKES_API, { cache: "no-store" })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (d) {
-          if (typeof d.likes !== "number") throw new Error("bad answer");
-          fetchedAt = Date.now();
-          if (!busy) showCount(d.likes);
-          likes.hidden = false;
-        });
-    };
-    load().catch(function () {});
-    /* fresh numbers when you come back to the card or to the tab */
-    var stale = function () { return !busy && Date.now() - fetchedAt > 15000; };
-    if ("IntersectionObserver" in window) {
-      new IntersectionObserver(function (entries) {
-        if (entries.some(function (e) { return e.isIntersecting; }) && stale()) load().catch(function () {});
-      }).observe(likes);
-    }
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible" && !likes.hidden && stale()) load().catch(function () {});
-    });
-
-    var burst = function (noPlus, many) {
-      if (reduce) return;
-      var colours = ["#ff3b5c", "#ff8fa3", "#ffd0da", "#5aa6d6"];
-      many = many || 14;
-      if (heartBtn.querySelectorAll(".spark").length > 48) many = 4; /* mashing: keep it light */
-      for (var i = 0; i < many; i++) {
-        var a = (i / many) * Math.PI * 2 + (Math.random() - 0.5) * 0.35, d = 44 + Math.random() * 24;
-        var sp = document.createElement("i");
-        sp.className = "spark";
-        sp.setAttribute("aria-hidden", "true");
-        sp.style.setProperty("--dx", Math.round(Math.cos(a) * d) + "px");
-        sp.style.setProperty("--dy", Math.round(Math.sin(a) * d * 0.9) + "px");
-        sp.style.setProperty("--c", colours[i % colours.length]);
-        sp.style.setProperty("--s", (i % 3 === 0 ? 6 : 4) + "px");
-        sp.addEventListener("animationend", function () { this.remove(); });
-        heartBtn.appendChild(sp);
-      }
-      if (noPlus) return;
-      var plus = document.createElement("span");
-      plus.className = "plus-one";
-      plus.setAttribute("aria-hidden", "true");
-      plus.textContent = "+1";
-      plus.addEventListener("animationend", function () { plus.remove(); });
-      heartBtn.appendChild(plus);
-    };
-    var move = function (frames, ms) { if (!reduce && heartArt.animate) heartArt.animate(frames, { duration: ms, easing: "ease-out" }); };
-    var pop = function () {
-      move([{ transform: "scale(1)" }, { transform: "scale(0.8)", offset: 0.15 }, { transform: "scale(1.24)", offset: 0.45 },
-        { transform: "scale(0.95)", offset: 0.72 }, { transform: "scale(1)" }], 650);
-    };
-    var shake = function () {
-      move([{ transform: "translateX(0)" }, { transform: "translateX(-6px)", offset: 0.2 }, { transform: "translateX(5px)", offset: 0.45 },
-        { transform: "translateX(-3px)", offset: 0.7 }, { transform: "translateX(0)" }], 420);
-    };
-
-
-    /* ---------- after the like: a fidget toy ----------
-       Your like is counted once. After that the heart is just for pressing:
-       every press reacts at once (a squash and a spray of sparks) and nothing
-       waits for the last press to finish, so it can be mashed. Presses take
-       turns adding a puff of little hearts or an arrow. Nothing here is sent
-       to the server. */
-    var SVGNS = "http://www.w3.org/2000/svg";
-    var dot = function (x, y, parent, colour) {
-      var r = document.createElementNS(SVGNS, "rect");
-      r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1); r.setAttribute("height", 1);
-      r.setAttribute("fill", colour);
-      parent.appendChild(r);
-      return r;
-    };
-    var fx = document.createElementNS(SVGNS, "g");
-    heartArt.appendChild(fx);
-    var squash = null, arrowNow = null;
-    var press = function () {
-      if (squash) squash.cancel();
-      squash = heartArt.animate([{ transform: "scale(1)" }, { transform: "scale(1.22, 0.8)", offset: 0.22 },
-        { transform: "scale(0.88, 1.18) translateY(-3px)", offset: 0.5 }, { transform: "scale(1.04, 0.97)", offset: 0.75 }, { transform: "scale(1)" }],
-        { duration: 320, easing: "ease-out" });
-      burst(true, 9);
-    };
-    /* a puff of little hearts that flutter up off the top */
-    var MINI = '<svg viewBox="0 0 5 4" aria-hidden="true"><path d="M1 0h1v1h1V0h1v1h1v1H4v1H3v1H2V3H1V2H0V1h1z"/></svg>';
-    var puff = function () {
-      if (heartBtn.querySelectorAll(".mini-heart").length > 36) return; /* mashing: enough already */
-      var colours = ["#ff3b5c", "#ff8fa3", "#ffd0da", "#ff3b5c", "#ff8fa3"];
-      colours.forEach(function (c, i) {
-        var m = document.createElement("span");
-        m.className = "mini-heart";
-        m.style.color = c;
-        m.innerHTML = MINI;
-        heartBtn.appendChild(m);
-        var x0 = (i - 2) * 11 + (Math.random() - 0.5) * 8, sway = (Math.random() - 0.5) * 34, up = 62 + Math.random() * 30;
-        var size = 0.7 + Math.random() * 0.6;
-        m.animate([
-          { transform: "translate(" + x0 + "px, 0) scale(0.3)", opacity: 0 },
-          { transform: "translate(" + (x0 + sway * 0.4) + "px, " + (-up * 0.35) + "px) scale(" + size + ") rotate(" + sway * 0.4 + "deg)", opacity: 1, offset: 0.28 },
-          { transform: "translate(" + (x0 - sway * 0.3) + "px, " + (-up * 0.7) + "px) scale(" + size + ") rotate(" + -sway * 0.4 + "deg)", opacity: 1, offset: 0.68 },
-          { transform: "translate(" + (x0 + sway) + "px, " + -up + "px) scale(" + size * 0.8 + ")", opacity: 0 }
-        ], { duration: 820 + Math.random() * 220, delay: i * 35, easing: "ease-out", fill: "both" })
-          .finished.catch(function () {}).then(function () { m.remove(); });
-      });
-    };
-    /* Cupid's arrow: shoots in from one of eight directions and sticks for a moment.
-       Two arrows are drawn by hand, one diagonal and one straight, each centred on
-       the point where it pierces and flying along +x (and +y for the diagonal);
-       quarter turns of them give the eight directions and keep every pixel square. */
-    var WOOD = "#e9dcc5", TIP = "#9cc6e8", FEATHER = "#ff8fa3";
-    var ARROWS = {
-      diagonal: { dir: [1, 1], from: 12, pixels: (function () {
-        var out = [];
-        for (var i = -9; i <= 7; i++) out.push([i, i, WOOD]);
-        [[8, 8], [5, 8], [6, 8], [7, 8], [8, 5], [8, 6], [8, 7]].forEach(function (q) { out.push([q[0], q[1], TIP]); });
-        for (var f = 1; f < 4; f++) { out.push([f - 9, f - 11, FEATHER]); out.push([f - 11, f - 9, FEATHER]); }
-        return out;
-      })() },
-      straight: { dir: [1, 0], from: 14, pixels: (function () {
-        var out = [];
-        for (var i = -8; i <= 7; i++) out.push([i, 0, WOOD]);
-        [[8, 0], [7, -1], [7, 1], [6, -2], [6, 2]].forEach(function (q) { out.push([q[0], q[1], TIP]); });
-        for (var f = 0; f < 3; f++) { out.push([-8 + f, -1, FEATHER]); out.push([-8 + f, 1, FEATHER]); }
-        out.push([-9, -2, FEATHER]); out.push([-9, 2, FEATHER]);
-        return out;
-      })() }
-    };
-    var lastWay = -1;
-    var shoot = function () {
-      if (arrowNow) arrowNow.remove(); /* a new arrow replaces the one still stuck in */
-      var way;
-      do { way = Math.floor(Math.random() * 8); } while (way === lastWay);
-      lastWay = way;
-      var shape = ARROWS[way < 4 ? "diagonal" : "straight"], turns = way % 4;
-      /* where it goes in: the middle of the heart, give or take a pixel */
-      var hitX = 6 + Math.floor(Math.random() * 3) - 1, hitY = 5 + Math.floor(Math.random() * 3) - 1;
-      var outer = document.createElementNS(SVGNS, "g");
-      outer.setAttribute("transform", "translate(" + hitX + " " + hitY + ") rotate(" + turns * 90 + ")");
-      var g = document.createElementNS(SVGNS, "g");
-      outer.appendChild(g);
-      shape.pixels.forEach(function (q) { dot(q[0], q[1], g, q[2]); });
-      fx.appendChild(outer);
-      arrowNow = outer;
-      var dx = shape.dir[0], dy = shape.dir[1], far = shape.from, near = far * 0.75;
-      var at = function (d) { return "translate(" + -dx * d + "px, " + -dy * d + "px)"; };
-      /* in fast, stuck for a beat, then gone */
-      g.animate([{ transform: at(far), opacity: 0, easing: "linear" },
-        { transform: at(near), opacity: 1, offset: 0.1, easing: "cubic-bezier(0.5, 0, 0.9, 0.4)" },
-        { transform: at(0), opacity: 1, offset: 0.25 }, { transform: at(0), opacity: 1, offset: 0.78, easing: "ease-in" },
-        { transform: at(-2), opacity: 0 }], { duration: 620, fill: "forwards" })
-        .finished.catch(function () {}).then(function () { outer.remove(); if (arrowNow === outer) arrowNow = null; });
-      /* the heart is knocked the way the arrow was flying */
-      var kx = dx, ky = dy;
-      for (var t = 0; t < turns; t++) { var k = kx; kx = -ky; ky = k; }
-      var len = Math.sqrt(kx * kx + ky * ky);
-      kx = kx / len * 4; ky = ky / len * 4;
-      setTimeout(function () {
-        if (arrowNow !== outer) return;
-        if (squash) squash.cancel();
-        squash = heartArt.animate([{ transform: "none" }, { transform: "translate(" + kx + "px, " + ky + "px) scale(0.92)", offset: 0.3 },
-          { transform: "translate(" + -kx / 4 + "px, " + -ky / 4 + "px) scale(1.04)", offset: 0.65 }, { transform: "none" }], { duration: 300, easing: "ease-out" });
-        burst(true, 9);
-      }, 155);
-    };
-    var turn = 0, told = false;
-    var trick = function () {
-      if (!told) { told = true; say("Your like’s already counted. Keep pressing anyway.", 3200); }
-      if (reduce || !heartArt.animate) return;
-      press();
-      var t = turn++ % 3;
-      if (t === 1) puff();
-      else if (t === 2) shoot();
-    };
-
-    heartBtn.addEventListener("click", function () {
-      if (busy) return;
-      if (liked) { trick(); return; }
-      busy = true;
-      liked = true;
-      var before = count;
-      setLiked(true);
-      pop();
-      burst();
-      showCount((count || 0) + 1);
-      fetch(LIKES_API, { method: "POST", cache: "no-store" })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (d) {
-          if (typeof d.likes !== "number") throw new Error("bad answer");
-          try { localStorage.setItem(LIKED_KEY, "1"); } catch (e) {}
-          busy = false;
-          fetchedAt = Date.now();
-          showCount(d.likes);
-          say("Saved on my server. You’re like number " + nf.format(d.likes) + ".", 4000);
-        })
-        .catch(function () {
-          busy = false;
-          liked = false;
-          setLiked(false);
-          if (before !== null) showCount(before);
-          shake();
-          say("That like didn’t save. Try again?", 3500);
-        });
-    });
-  }
-
-  /* "3 days ago", "yesterday", "just now" */
+  /* "3 days ago" */
   function ago(date) {
     var s = (date.getTime() - Date.now()) / 1000, f = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
     var units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
@@ -1723,111 +977,8 @@
     }
     return "just now";
   }
+  window.site.ago = ago;
 
-  /* ---------- recent commits ----------
-     The newest commits from both project repositories, merged by date. Like the
-     line above, the visitor's browser asks GitHub directly, only once the section
-     is near the screen, and keeps the answer for 30 minutes. If GitHub doesn't
-     answer, the placeholder rows give way to a short note and the links below. */
-  var commits = document.getElementById("commits");
-  if (commits && window.fetch && "IntersectionObserver" in window) {
-    var LOG_KEY = "log-v1", LOG_FRESH = 30 * 60 * 1000, SHOW = 7;
-    var REPOS = [
-      { name: "cpp-https-server", tag: "server", cls: "server" },
-      { name: "cpp-file-search-engine", tag: "search", cls: "search" }
-    ];
-    var waitRows = function () {
-      var widths = ["74%", "58%", "66%", "48%", "70%", "54%", "62%"];
-      for (var i = 0; i < SHOW; i++) {
-        var li = document.createElement("li");
-        li.className = "commit wait";
-        li.setAttribute("aria-hidden", "true");
-        li.style.setProperty("--w", widths[i]);
-        li.innerHTML = "<i></i><i></i><i></i><i></i>";
-        commits.appendChild(li);
-      }
-    };
-    var dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
-    var yearFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
-    var longFmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeStyle: "short" });
-    var showLog = function (list) {
-      commits.innerHTML = "";
-      var thisYear = new Date().getFullYear();
-      list.forEach(function (c, i) {
-        var when = new Date(c.date);
-        var li = document.createElement("li");
-        li.className = "commit fresh";
-        li.style.setProperty("--delay", i * 50 + "ms");
-        var t = document.createElement("time");
-        t.dateTime = c.date;
-        t.textContent = (when.getFullYear() === thisYear ? dayFmt : yearFmt).format(when);
-        t.title = longFmt.format(when) + " (" + ago(when) + ")";
-        var repo = document.createElement("span");
-        repo.className = "repo " + c.cls;
-        repo.textContent = c.tag;
-        repo.title = c.repo;
-        var msg = document.createElement("a");
-        msg.className = "msg";
-        msg.href = c.url;
-        msg.textContent = c.message;
-        var sha = document.createElement("code");
-        sha.textContent = c.sha;
-        li.append(t, repo, msg, sha);
-        commits.appendChild(li);
-      });
-      commits.setAttribute("aria-busy", "false");
-    };
-    var logFailed = function () {
-      commits.innerHTML = "";
-      commits.setAttribute("aria-busy", "false");
-      var note = document.createElement("p");
-      note.className = "log-note";
-      note.textContent = "GitHub didn’t answer just now, so the list is empty.";
-      commits.parentNode.insertBefore(note, commits);
-    };
-    var loadLog = function () {
-      var cached = null;
-      try { cached = JSON.parse(localStorage.getItem(LOG_KEY)); } catch (e) {}
-      if (cached && Date.now() - cached.at < LOG_FRESH) { showLog(cached.list); return; }
-      waitRows();
-      Promise.all(REPOS.map(function (r) {
-        return fetch("https://api.github.com/repos/jagritsinghsheoran-bit/" + r.name + "/commits?per_page=" + SHOW,
-          { headers: { Accept: "application/vnd.github+json" } })
-          .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
-          .then(function (items) {
-            return items.map(function (c) {
-              return {
-                repo: r.name, tag: r.tag, cls: r.cls,
-                sha: c.sha.slice(0, 7),
-                date: c.commit.committer.date,
-                message: c.commit.message.split("\n")[0],
-                url: c.html_url
-              };
-            });
-          })
-          .catch(function () { return null; }); /* one repo failing still shows the other */
-      })).then(function (results) {
-        var ok = results.filter(Boolean);
-        if (!ok.length) { if (cached) showLog(cached.list); else logFailed(); return; }
-        /* newest first, but each project keeps at least two rows, so a busy week
-           on one doesn't push the other off the list */
-        var newest = function (a, b) { return a.date < b.date ? 1 : -1; };
-        var list = [], rest = [];
-        ok.forEach(function (items) { list = list.concat(items.slice(0, 2)); rest = rest.concat(items.slice(2)); });
-        list = list.concat(rest.sort(newest).slice(0, Math.max(0, SHOW - list.length))).sort(newest);
-        if (ok.length === REPOS.length) {
-          try { localStorage.setItem(LOG_KEY, JSON.stringify({ at: Date.now(), list: list })); } catch (e) {}
-        }
-        showLog(list);
-      });
-    };
-    var logWatch = new IntersectionObserver(function (entries) {
-      if (!entries.some(function (e) { return e.isIntersecting; })) return;
-      logWatch.disconnect();
-      loadLog();
-    }, { rootMargin: "800px 0px" });
-    logWatch.observe(commits.closest(".log") || commits);
-  }
 
   /* ---------- last updated ----------
      The latest commit on the branch this site is served from (the "site"
@@ -1880,117 +1031,6 @@
     }
   }
 
-  /* ---------- the 404 page ----------
-     The server sends 404.html for any file it can't find, at whatever address
-     was asked for, so the page reads that address and shows what the server
-     did with it. "Look again" really asks again: a HEAD request for the same
-     address, with the status and the time it took. */
-  var lost = document.getElementById("lost");
-  if (lost) {
-    var asked = location.pathname, decoded = asked;
-    try { decoded = decodeURIComponent(asked); } catch (e) {}
-    var itself = asked === "/404.html";
-    var trace = document.getElementById("lost-trace");
-    var tl = trace.querySelectorAll(".t-l");
-    var put = function (key, text) { var el = trace.querySelector('[data-lost="' + key + '"]'); if (el) el.textContent = text; };
-    var statusEl = trace.querySelector(".lost-status");
-    var pathEl = document.getElementById("lost-path");
-    pathEl.textContent = decoded;
-    put("req", asked + location.search);
-    put("file", decoded);
-    if (itself) {
-      /* someone opened the 404 page directly: it exists, so say so */
-      var motto = pathEl.parentNode;
-      motto.textContent = "This is the page my server sends when a file doesn’t exist. Try a made-up address, like ";
-      var eg = document.createElement("a");
-      eg.href = "/a/b/c";
-      eg.textContent = "/a/b/c";
-      motto.appendChild(eg);
-      motto.appendChild(document.createTextNode("."));
-      put("why", "✓ this one exists: it’s the 404 page itself");
-      statusEl.textContent = "HTTP/1.1 200 OK";
-    } else if (/\/\./.test(decoded)) {
-      put("why", "✗ starts with a dot, so it doesn’t exist (on purpose)");
-    }
-    var term = lost.querySelector(".lost-term");
-    var mag = lost.querySelector(".lost-mag"), q = lost.querySelector(".lost-q");
-    var lostNote = document.getElementById("lost-note"), backLink = lostNote.querySelector("a");
-    var playTrace = function (first) {
-      if (reduce) return;
-      term.classList.add("playing");
-      tl.forEach(function (l) { l.classList.remove("shown"); });
-      tl.forEach(function (l, i) { setTimeout(function () { l.classList.add("shown"); }, (first ? 700 : 60) + i * (first ? 260 : 110)); });
-    };
-    playTrace(true);
-
-    var looks = 0, looking = false;
-    var REASONS = { 200: "OK", 403: "Forbidden", 404: "Not Found", 500: "Internal Server Error" };
-    var sayLost = function (text, link) {
-      lostNote.textContent = text + " ";
-      lostNote.appendChild(link || backLink);
-    };
-    document.getElementById("look-again").addEventListener("click", function () {
-      if (looking) return;
-      looking = true;
-      var t0 = performance.now(), frantic = null;
-      if (!reduce && mag.animate) {
-        /* hold the slow drift where it is and search fast from there */
-        var at = getComputedStyle(mag).transform;
-        at = at === "none" ? "" : at + " ";
-        mag.style.animationPlayState = "paused";
-        frantic = mag.animate([{ transform: at + "translate(0, 0)" }, { transform: at + "translate(24px, -8px)" },
-          { transform: at + "translate(-10px, 20px)" }, { transform: at + "translate(20px, 26px)" },
-          { transform: at + "translate(-14px, -6px)" }, { transform: at + "translate(0, 0)" }],
-          { duration: 700, easing: "ease-in-out" });
-      }
-      var settle = function (status, ms, failed) {
-        looking = false;
-        looks++;
-        put("req", asked + location.search);
-        trace.querySelector(".k").textContent = "HEAD";
-        if (failed) {
-          statusEl.textContent = "no answer";
-          sayLost("Couldn’t reach the server just now.");
-        } else {
-          statusEl.textContent = "HTTP/1.1 " + status + " " + (REASONS[status] || "") + "  · " + ms + " ms";
-          if (status === 200 && !itself) {
-            var open = document.createElement("a");
-            open.href = location.href;
-            open.textContent = "Open it";
-            sayLost("Wait, it’s there now.", open);
-          } else if (itself) {
-            sayLost("Still here, still the 404 page. " + ms + " ms.");
-          } else {
-            sayLost(looks === 1 ? "Checked again: still 404, in " + ms + " ms." :
-              looks === 2 ? "Still not there." :
-              looks === 3 ? "My server is very sure about this one." :
-              looks === 4 ? "Looked 4 times now. It isn’t coming back." :
-              looks + " looks, " + looks + " 404s. Consistent, at least.");
-          }
-        }
-        playTrace(false);
-        if (reduce || !mag.animate) return;
-        if (failed || status === 200) { mag.style.animationPlayState = ""; return; }
-        {
-          /* a little "nope": the glass shakes its head */
-          var at2 = getComputedStyle(mag).transform;
-          at2 = at2 === "none" ? "" : at2 + " ";
-          mag.animate([{ transform: at2 + "translateX(0)" }, { transform: at2 + "translateX(-10px)" }, { transform: at2 + "translateX(9px)" },
-            { transform: at2 + "translateX(-6px)" }, { transform: at2 + "translateX(3px)" }, { transform: at2 + "translateX(0)" }], { duration: 480, easing: "ease-out" })
-            .finished.catch(function () {}).then(function () { if (!looking) mag.style.animationPlayState = ""; });
-          q.animate([{ transform: "scale(1)" }, { transform: "scale(1.45) rotate(-8deg)", offset: 0.35 }, { transform: "scale(0.92)", offset: 0.7 }, { transform: "scale(1)" }],
-            { duration: 460, easing: "ease-out" });
-        }
-      };
-      fetch(asked + location.search, { method: "HEAD", cache: "no-store" })
-        .then(function (res) {
-          var ms = Math.max(1, Math.round(performance.now() - t0));
-          var wait = Math.max(0, 650 - (performance.now() - t0)); /* let the search play out */
-          setTimeout(function () { if (frantic) frantic.cancel(); settle(res.status, ms, false); }, wait);
-        })
-        .catch(function () { if (frantic) frantic.cancel(); settle(0, 0, true); });
-    });
-  }
 
   /* ---------- the keyboard focus ring ----------
      One square pixel ring, drawn on its own layer, that glides from one stop to
@@ -2104,12 +1144,4 @@
     document.addEventListener("pointerdown", function () { if (shown) hide(); }, true);
   })();
 
-  /* ---------- the time in Bengaluru ---------- */
-  var clock = document.getElementById("clock");
-  if (clock && window.Intl) {
-    var f = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true });
-    var tick = function () { clock.textContent = "It’s " + f.format(new Date()).toLowerCase() + " in Bengaluru right now."; };
-    tick();
-    setInterval(tick, 30000);
-  }
 })();

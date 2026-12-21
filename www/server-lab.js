@@ -13,7 +13,7 @@
   if (pgForm && window.fetch) {
     var pgMethod = document.getElementById("pg-method"), pgPath = document.getElementById("pg-path");
     var pgOut = document.getElementById("pg-out"), pgWhy = document.getElementById("pg-why");
-    var pgScore = document.getElementById("pg-score"), pgSend = document.getElementById("pg-send");
+    var pgScore = document.getElementById("pg-score");
     var bodyPick = pgForm.querySelectorAll('input[name="pg-body"]'), padPick = pgForm.querySelectorAll('input[name="pg-pad"]');
     var chips = document.querySelectorAll(".codes .code");
     var CODES = ["200", "400", "403", "404", "405", "413", "431", "501"];
@@ -647,7 +647,7 @@
         '<div class="src-panel" id="' + id + '" role="region" aria-label="The code, from ' + spec.file + '"><div class="src-inner"><div class="src-card">' +
         '<div class="src-head"><span class="src-path">' + spec.file + '</span><span class="src-lines"></span>' +
         '<a class="src-gh" href="' + BLOB + spec.file + '">on GitHub</a></div>' +
-        '<pre class="src-code" tabindex="0" data-lenis-prevent><code></code></pre></div></div></div>';
+        '<pre class="src-code" tabindex="0"><code></code></pre></div></div></div>';
       var btn = slot.querySelector(".src-toggle"), say = slot.querySelector(".src-say");
       var codeEl = slot.querySelector("code"), linesEl = slot.querySelector(".src-lines"), gh = slot.querySelector(".src-gh");
       var loaded = false;
@@ -731,7 +731,7 @@
       "cbc8bfc|12-10|1038|4|Move socket code into net library",
       "4b4fb69|12-10|1038|4|updated README",
       "19828d8|12-14|1161|5|Add Response builder, error responses and target decoding",
-      "f264d2a|12-15|1356|5|/home/jagrit/Downloads/README.md",
+      "f264d2a|12-15|1356|5|Update README|the real message was a file path",
       "a4baa30|12-17|1394|5|Add --root option and receive timeout",
       "5fbed4e|12-17|1394|5|Add --root option and receive timeout; complete stage 5",
       "e4b1a32|12-17|1394|5|Remove unit tests and simplify build",
@@ -790,7 +790,7 @@
       var p = row.split("|"), st = Number(p[3]);
       if (st < 6 || st > 8) run = null;
       if (RUNS[p[0]]) run = p[0];
-      return { h: p[0], date: Number(p[1].slice(3)) + " " + MONTHS[Number(p[1].slice(0, 2)) - 1], loc: Number(p[2]), st: st, msg: p[4], run: run };
+      return { h: p[0], date: Number(p[1].slice(3)) + " " + MONTHS[Number(p[1].slice(0, 2)) - 1], loc: Number(p[2]), st: st, msg: p[4], aside: p[5] || "", run: run };
     });
     var N = C.length, MAXV = 140000, MAXL = 2000;
 
@@ -930,12 +930,18 @@
       hash.textContent = c.h;
       hash.href = REPO + c.h;
       msg.textContent = c.msg;
+      if (c.aside) {
+        var aside = document.createElement("span");
+        aside.className = "tl-aside";
+        aside.textContent = " (" + c.aside + ")";
+        msg.appendChild(aside);
+      }
       locEl.textContent = fmt(c.loc);
       rpsEl.textContent = r ? fmt(r.rps) : "–";
       rpsEl.classList.toggle("warn", !!(r && r.bad));
       note.textContent = r ? (c.run === c.h ? "" : "Not benchmarked at this commit; this is the figure from " + c.run + ". ") + r.note : (STAGE_NOTE[c.st] || "");
       cv.setAttribute("aria-valuenow", String(sel + 1));
-      cv.setAttribute("aria-valuetext", title.textContent + ", " + c.date + ". " + c.msg + ". " + fmt(c.loc) + " lines of C++" + (r ? ", " + fmt(r.rps) + " requests a second" : "") + ".");
+      cv.setAttribute("aria-valuetext", title.textContent + ", " + c.date + ". " + c.msg + (c.aside ? " (" + c.aside + ")" : "") + ". " + fmt(c.loc) + " lines of C++" + (r ? ", " + fmt(r.rps) + " requests a second" : "") + ".");
     };
     var select = function (i) {
       i = Math.max(0, Math.min(N - 1, i));
