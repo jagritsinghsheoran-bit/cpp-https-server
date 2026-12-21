@@ -171,7 +171,7 @@
         setTimeout(function () {
           waiting.remove();
           var res = r.res, code = res.status, dd = 0;
-          pgLine("st " + kindOf(code), [["mark", "< "], "HTTP/1.1 ", ["code-n", code + " " + (res.statusText || REASON[code] || "")], ["ms", "   " + r.ms + " ms"]], dd);
+          pgLine("st " + kindOf(code), [["mark", "< "], "HTTP/1.1 ", ["code-n", code + " " + (res.statusText || REASON[code] || "")], "   ", ["ms", r.ms + " ms"]], dd);
           var hs = [];
           res.headers.forEach(function (v, k) { hs.push([k, v]); });
           hs.sort(function (a, b) {

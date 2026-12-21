@@ -433,7 +433,7 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
 .pg-l.q { color: var(--on-dark-muted); }
 .pg-l .mark { color: #5f7a84; user-select: none; }
 .pg-l.st { color: var(--on-dark); font-weight: 600; }
-.pg-l.st .ms { font-weight: 400; color: var(--on-dark-muted); }
+.pg-l.st .ms { font-weight: 400; color: var(--on-dark-muted); white-space: nowrap; }
 .pg-l.ok .code-n { color: #86dcc6; }
 .pg-l.client .code-n { color: #ff8fa3; }
 .pg-l.server .code-n { color: #f0b35a; }
