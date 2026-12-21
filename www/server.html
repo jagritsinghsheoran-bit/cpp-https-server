@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How this page reached you · Jagrit Singh Sheoran</title>
+<meta name="description" content="What my C++ HTTPS server does between you typing an address and the page appearing.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Jagrit Singh Sheoran">
+<meta property="og:title" content="How this page reached you · Jagrit Singh Sheoran">
+<meta property="og:description" content="What my C++ HTTPS server does between you typing an address and the page appearing.">
+<meta property="og:url" content="https://jagritsheoran.dev/server.html">
+<meta property="og:image" content="https://jagritsheoran.dev/og-server.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="How this page reached you: a walk through what my C++ HTTPS server does for each request.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f3f9f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1118" media="(prefers-color-scheme: dark)">
+<script>
+  /* pick the theme before anything is drawn, so there is no flash */
+  (function () {
+    var d = document.documentElement, t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (!t) t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    d.setAttribute("data-theme", t);
+    d.classList.add("js");
+  })();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%2316935f'/%3E%3Cpath fill='%231384cf' d='M9 3h3v8h-1v1H6v-1H5V9h2v1h2z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=JetBrains+Mono&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script src="/lenis.min.js" defer></script>
+<script src="/site.js" defer></script>
+</head>
+<body>
+
+<header class="site-head">
+  <div class="wrap">
+    <nav class="topnav">
+      <a href="/" class="key home-key solo" aria-label="Home" title="Home"><span class="button_top"><span class="house"><svg viewBox="0 0 19 18" width="38" height="36" aria-hidden="true" focusable="false"><rect class="h-ink" x="15" y="0" width="2" height="1"/><rect class="h-ink" x="14" y="1" width="1" height="1"/><rect class="h-ink" x="9" y="2" width="1" height="1"/><rect class="h-ink" x="13" y="2" width="5" height="1"/><rect class="h-ink" x="8" y="3" width="3" height="1"/><rect class="h-ink" x="14" y="3" width="1" height="1"/><rect class="h-light" x="15" y="3" width="1" height="1"/><rect class="h-ink" x="16" y="3" width="1" height="1"/><rect class="h-ink" x="7" y="4" width="2" height="1"/><rect class="h-light" x="9" y="4" width="1" height="1"/><rect class="h-ink" x="10" y="4" width="2" height="1"/><rect class="h-ink" x="14" y="4" width="1" height="1"/><rect class="h-light" x="15" y="4" width="1" height="1"/><rect class="h-ink" x="16" y="4" width="1" height="1"/><rect class="h-ink" x="6" y="5" width="2" height="1"/><rect class="h-light" x="8" y="5" width="1" height="1"/><rect class="h-ink" x="9" y="5" width="4" height="1"/><rect class="h-ink" x="14" y="5" width="1" height="1"/><rect class="h-light" x="15" y="5" width="1" height="1"/><rect class="h-ink" x="16" y="5" width="1" height="1"/><rect class="h-ink" x="5" y="6" width="2" height="1"/><rect class="h-light" x="7" y="6" width="1" height="1"/><rect class="h-ink" x="8" y="6" width="1" height="1"/><rect class="h-win" x="9" y="6" width="1" height="1"/><rect class="h-ink" x="10" y="6" width="5" height="1"/><rect class="h-light" x="15" y="6" width="1" height="1"/><rect class="h-ink" x="16" y="6" width="1" height="1"/><rect class="h-ink" x="4" y="7" width="2" height="1"/><rect class="h-light" x="6" y="7" width="1" height="1"/><rect class="h-ink" x="7" y="7" width="2" height="1"/><rect class="h-win" x="9" y="7" width="1" height="1"/><rect class="h-ink" x="10" y="7" width="5" height="1"/><rect class="h-light" x="15" y="7" width="1" height="1"/><rect class="h-ink" x="16" y="7" width="1" height="1"/><rect class="h-ink" x="3" y="8" width="2" height="1"/><rect class="h-light" x="5" y="8" width="1" height="1"/><rect class="h-ink" x="6" y="8" width="11" height="1"/><rect class="h-ink" x="2" y="9" width="2" height="1"/><rect class="h-light" x="4" y="9" width="1" height="1"/><rect class="h-ink" x="5" y="9" width="13" height="1"/><rect class="h-ink" x="1" y="10" width="17" height="1"/><rect class="h-ink" x="2" y="11" width="1" height="1"/><rect class="h-light" x="3" y="11" width="13" height="1"/><rect class="h-ink" x="16" y="11" width="1" height="1"/><rect class="h-ink" x="2" y="12" width="1" height="1"/><rect class="h-light" x="3" y="12" width="1" height="1"/><rect class="h-ink" x="4" y="12" width="5" height="1"/><rect class="h-light" x="9" y="12" width="1" height="1"/><rect class="h-ink" x="10" y="12" width="5" height="1"/><rect class="h-light" x="15" y="12" width="1" height="1"/><rect class="h-ink" x="16" y="12" width="1" height="1"/><rect class="h-ink" x="2" y="13" width="1" height="1"/><rect class="h-light" x="3" y="13" width="1" height="1"/><rect class="h-ink" x="4" y="13" width="1" height="1"/><rect class="h-win" x="5" y="13" width="1" height="1"/><rect class="h-ink" x="6" y="13" width="1" height="1"/><rect class="h-win" x="7" y="13" width="1" height="1"/><rect class="h-ink" x="8" y="13" width="1" height="1"/><rect class="h-light" x="9" y="13" width="1" height="1"/><rect class="h-ink" x="10" y="13" width="1" height="1"/><rect class="h-acc" x="11" y="13" width="3" height="1"/><rect class="h-ink" x="14" y="13" width="1" height="1"/><rect class="h-light" x="15" y="13" width="1" height="1"/><rect class="h-ink" x="16" y="13" width="1" height="1"/><rect class="h-ink" x="2" y="14" width="1" height="1"/><rect class="h-light" x="3" y="14" width="1" height="1"/><rect class="h-ink" x="4" y="14" width="1" height="1"/><rect class="h-win" x="5" y="14" width="1" height="1"/><rect class="h-ink" x="6" y="14" width="1" height="1"/><rect class="h-win" x="7" y="14" width="1" height="1"/><rect class="h-ink" x="8" y="14" width="1" height="1"/><rect class="h-light" x="9" y="14" width="1" height="1"/><rect class="h-ink" x="10" y="14" width="1" height="1"/><rect class="h-acc" x="11" y="14" width="2" height="1"/><rect class="h-light" x="13" y="14" width="1" height="1"/><rect class="h-ink" x="14" y="14" width="1" height="1"/><rect class="h-light" x="15" y="14" width="1" height="1"/><rect class="h-ink" x="16" y="14" width="1" height="1"/><rect class="h-ink" x="2" y="15" width="1" height="1"/><rect class="h-light" x="3" y="15" width="1" height="1"/><rect class="h-ink" x="4" y="15" width="5" height="1"/><rect class="h-light" x="9" y="15" width="1" height="1"/><rect class="h-ink" x="10" y="15" width="1" height="1"/><rect class="h-acc" x="11" y="15" width="3" height="1"/><rect class="h-ink" x="14" y="15" width="1" height="1"/><rect class="h-light" x="15" y="15" width="1" height="1"/><rect class="h-ink" x="16" y="15" width="1" height="1"/><rect class="h-ink" x="1" y="16" width="2" height="1"/><rect class="h-light" x="3" y="16" width="1" height="1"/><rect class="h-ink" x="4" y="16" width="5" height="1"/><rect class="h-light" x="9" y="16" width="1" height="1"/><rect class="h-ink" x="10" y="16" width="1" height="1"/><rect class="h-acc" x="11" y="16" width="3" height="1"/><rect class="h-ink" x="14" y="16" width="1" height="1"/><rect class="h-light" x="15" y="16" width="1" height="1"/><rect class="h-ink" x="16" y="16" width="2" height="1"/><rect class="h-ink" x="0" y="17" width="19" height="1"/></svg></span></span></a>
+      <div class="right">
+        <a class="navlink" href="/">Home</a>
+        <a class="navlink" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server">Source</a>
+        <a class="navlink keep" href="/#contact">Contact</a>
+        <label class="mode-switch" title="Light or dark">
+          <!-- From Uiverse.io by RiccardoRapelli - https://uiverse.io/RiccardoRapelli/jolly-chicken-91
+               MIT License, Copyright (c) RiccardoRapelli (Riccardo Rapelli) -->
+          <input type="checkbox" class="mode-switch__input" id="theme-toggle" aria-label="Dark mode">
+          <div class="mode-switch__slider" aria-hidden="true">
+            <div class="mode-sun-moon">
+              <svg class="mode-moon-dot md-1" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <svg class="mode-moon-dot md-2" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <svg class="mode-moon-dot md-3" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <svg class="mode-ray lr-1" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <svg class="mode-ray lr-2" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <svg class="mode-ray lr-3" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              <div class="mode-clouds">
+                <svg class="mode-cloud-dark cl-1" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+                <svg class="mode-cloud-dark cl-2" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+                <svg class="mode-cloud-dark cl-3" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              </div>
+              <div class="mode-clouds back">
+                <svg class="mode-cloud-light cl-4" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+                <svg class="mode-cloud-light cl-5" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+                <svg class="mode-cloud-light cl-6" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50"></circle></svg>
+              </div>
+            </div>
+            <div class="mode-stars">
+              <svg class="mode-star st-1" viewBox="0 0 20 20"><path d="M 0 10 C 10 10,10 10 ,0 10 C 10 10 , 10 10 , 10 20 C 10 10 , 10 10 , 20 10 C 10 10 , 10 10 , 10 0 C 10 10,10 10 ,0 10 Z"></path></svg>
+              <svg class="mode-star st-2" viewBox="0 0 20 20"><path d="M 0 10 C 10 10,10 10 ,0 10 C 10 10 , 10 10 , 10 20 C 10 10 , 10 10 , 20 10 C 10 10 , 10 10 , 10 0 C 10 10,10 10 ,0 10 Z"></path></svg>
+              <svg class="mode-star st-3" viewBox="0 0 20 20"><path d="M 0 10 C 10 10,10 10 ,0 10 C 10 10 , 10 10 , 10 20 C 10 10 , 10 10 , 20 10 C 10 10 , 10 10 , 10 0 C 10 10,10 10 ,0 10 Z"></path></svg>
+              <svg class="mode-star st-4" viewBox="0 0 20 20"><path d="M 0 10 C 10 10,10 10 ,0 10 C 10 10 , 10 10 , 10 20 C 10 10 , 10 10 , 20 10 C 10 10 , 10 10 , 10 0 C 10 10,10 10 ,0 10 Z"></path></svg>
+            </div>
+          </div>
+        </label>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="sky" aria-hidden="true"></div>
+  <div class="wrap">
+
+    <h1 class="page-title intro-step">How this page reached you</h1>
+    <p class="motto intro-step" style="--delay: 140ms">What my server did between you typing the address and this page appearing.<span class="cursor" aria-hidden="true"></span></p>
+
+    <section class="visit intro-step" style="--delay: 260ms" aria-live="polite">
+      <p class="visit-head" id="visit-head" data-headline="Your request for this page took %.">This page was served by an HTTPS server I wrote in C++.</p>
+      <div class="bar" id="bar" hidden></div>
+      <ul class="legend" id="legend"></ul>
+      <div class="visit-foot">
+        <button class="key" type="button" id="again"><span class="button_top">Send another request</span></button>
+        <p class="visit-note" id="visit-note">The steps below follow the same colours.</p>
+      </div>
+    </section>
+  </div>
+  <div class="land" aria-hidden="true"></div>
+</section>
+
+<main class="wrap">
+  <div class="article">
+    <p class="intro reveal">I wanted to understand what actually happens when a browser asks for a page, so I wrote the server myself: about 1,700 lines of C++23 on top of the Linux socket API. The HTTP parsing, the file handling and the threading are mine. The encryption is OpenSSL, because writing my own would be a bad idea.</p>
+    <p class="reveal">Here is the path your request took, in order. The colour of each step matches its part of the bar above.</p>
+
+    <ol class="steps">
+      <li class="p-connect reveal">
+        <h3>A connection arrives</h3>
+        <p class="who">The main thread</p>
+        <p>Your browser looked up the address and opened a TCP connection to port 443. The server’s main thread spends its life waiting in <code>accept()</code>. When your connection came in, it got a new socket for it, turned off Nagle’s algorithm (more on that below) and put it in a queue.</p>
+      </li>
+      <li class="p-connect reveal">
+        <h3>A worker picks it up</h3>
+        <p class="who">The thread pool</p>
+        <p>A fixed set of worker threads sleep on a condition variable until the queue has something in it. One woke up and took your socket. Sockets are wrapped in a move-only type, so exactly one thread owns your connection, and it closes itself when that thread is done with it.</p>
+      </li>
+      <li class="p-tls reveal">
+        <h3>The TLS handshake</h3>
+        <p class="who">The worker, through OpenSSL</p>
+        <p>Before anything readable is exchanged, the worker and your browser agree on keys: TLS 1.3 if your browser supports it, 1.2 at the oldest. The certificate is loaded once at startup. A plain <code>http://</code> request gets no answer at all. Browsers never send one here anyway: every <code>.dev</code> domain is on the HSTS preload list, so they go straight to HTTPS.</p>
+      </li>
+      <li class="p-wait reveal">
+        <h3>Reading the request</h3>
+        <p class="who">The worker, in the net library</p>
+        <p>TCP delivers a stream of bytes, not messages, so a request can arrive in pieces. The server keeps reading until it sees the blank line that ends the headers. It gives up after 8 KiB (<code>431</code>) or 5 seconds of silence. Your browser sent something like this:</p>
+<pre><code><span class="k">GET <span data-r="path">/server.html</span> HTTP/1.1</span>
+Host: <span data-r="host">jagritsheoran.dev</span>
+User-Agent: <span data-r="ua">Mozilla/5.0 (...)</span>
+Accept: text/html,...
+<span class="d">(blank line)</span></code></pre>
+      </li>
+      <li class="p-wait reveal">
+        <h3>Parsing it</h3>
+        <p class="who">The worker, in the http library</p>
+        <p>The first line has to be exactly a method, a target and a version, separated by single spaces. Only <code>GET</code> and <code>HEAD</code> are served; the other standard methods get <code>501</code>. An HTTP/1.1 request needs exactly one <code>Host</code> header. Anything malformed gets <code>400</code>. The parser works on views into the buffer, so nothing is copied until it is known to be valid.</p>
+      </li>
+      <li class="p-wait reveal">
+        <h3>Finding the file</h3>
+        <p class="who">The worker, in the files library</p>
+        <p>The path is percent-decoded (<code>%20</code> becomes a space) and the query string is dropped. Then it is checked before it touches the disk: a <code>..</code> segment gets <code>403</code>, a name starting with a dot gets <code>404</code> (so <code>.git</code> doesn’t seem to exist), and the final path, with symlinks resolved, has to still be inside the site folder. A directory is served as its <code>index.html</code>.</p>
+      </li>
+      <li class="p-receive reveal">
+        <h3>The response</h3>
+        <p class="who">The worker, through OpenSSL</p>
+        <p>The server picks a <code>Content-Type</code> from the file extension, counts the bytes and sends this, followed by the file. These are the real values it sent you:</p>
+<pre><code><span class="k">HTTP/1.1 200 OK</span>
+Content-Type: <span data-h="content-type">text/html; charset=utf-8</span>
+Content-Length: <span data-h="content-length">…</span>
+Connection: <span data-h="connection">keep-alive</span></code></pre>
+        <p>The connection then stays open, so the stylesheet came over the same connection without a second handshake. If nothing else arrives within 2 seconds, the worker closes it and goes back to the queue.</p>
+      </li>
+    </ol>
+
+    <h2 class="reveal">One bug worth telling</h2>
+    <p class="reveal">After adding TLS, 100 KiB files over a single connection were oddly slow: about 205 a second, with nearly every request taking 36 ms. Smaller and larger files were fine.</p>
+    <p class="reveal">The cause was Nagle’s algorithm. OpenSSL sends a response as several TLS records, each its own <code>send()</code>. The kernel held the last small one back, waiting for an acknowledgement that the client was itself delaying for up to 40 ms. Setting <code>TCP_NODELAY</code> on each connection fixed it: 27 times faster.</p>
+    <table class="reveal">
+      <tr><th>100 KiB, one connection</th><th class="n">Requests/s</th><th class="n">p90 latency</th></tr>
+      <tr><td>Before</td><td class="n">205</td><td class="n">35.96 ms</td></tr>
+      <tr><td>With <code>TCP_NODELAY</code></td><td class="n">5,542</td><td class="n">0.19 ms</td></tr>
+    </table>
+
+    <h2 class="reveal">How fast</h2>
+    <p class="reveal">Measured with <code>wrk</code> on my laptop: Release build, 100 connections, a new connection per request, the median of three 30-second runs, with the server and the load generator pinned to separate cores.</p>
+    <figure class="chart reveal">
+      <svg viewBox="0 0 640 214" role="img" aria-label="Single-threaded server against a 4-worker thread pool: 1 KiB files 45,349 against 94,276 requests a second, 100 KiB files 754 against 2,212 MB/s, 10 MiB files 660 against 2,662 MB/s.">
+        <g font-family="Pixelify Sans, monospace" font-size="15">
+          <text x="0" y="41">1 KiB</text>
+          <rect class="base" x="96" y="20" width="202" height="17"/>
+          <text class="dim" x="306" y="34">45,349 req/s</text>
+          <rect class="pool" x="96" y="42" width="420" height="17"/>
+          <text x="524" y="56">94,276 req/s</text>
+
+          <text x="0" y="111">100 KiB</text>
+          <rect class="base" x="96" y="90" width="143" height="17"/>
+          <text class="dim" x="247" y="104">754 MB/s</text>
+          <rect class="pool" x="96" y="112" width="420" height="17"/>
+          <text x="524" y="126">2,212 MB/s</text>
+
+          <text x="0" y="181">10 MiB</text>
+          <rect class="base" x="96" y="160" width="104" height="17"/>
+          <text class="dim" x="208" y="174">660 MB/s</text>
+          <rect class="pool" x="96" y="182" width="420" height="17"/>
+          <text x="524" y="196">2,662 MB/s</text>
+        </g>
+      </svg>
+      <figcaption>Light: one thread. Dark: a pool of 4 workers on 4 cores. 2.1, 2.9 and 4.0 times faster.</figcaption>
+    </figure>
+    <p class="reveal">Large files scale almost perfectly, because the work is copying bytes and four workers copy in parallel. Small files stop at about twice as fast, because then the limit is the main thread accepting connections and the cost of opening each one. The full method and every run are in the <a href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/blob/main/docs/benchmarks.md">benchmark notes</a>.</p>
+
+    <h2 class="reveal">What it doesn’t do</h2>
+    <p class="reveal">This site is shaped around the server’s limits. It sends no caching headers and no compression, and every new connection costs a handshake, so the site is two pages, one stylesheet and one script. It also reads each file whole into memory, listens on IPv4 only, and needs a restart when the certificate renews. Some of that is next: an <code>epoll</code> event loop to compare against the thread pool, then caching headers and <code>sendfile()</code>.</p>
+    <div class="keys reveal" style="margin-bottom: 5rem">
+      <a class="key" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server"><span class="button_top">Read the README</span></a>
+      <a class="key" href="/"><span class="button_top">Back to the start</span></a>
+    </div>
+  </div>
+</main>
+
+<footer class="outro" style="padding-top: 3rem">
+  <div class="sky" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="bigmark" aria-hidden="true">JSS</div>
+    <div class="footline">
+      <span>Served by my own HTTPS server, with no framework and no build step.</span>
+      <a class="rev" id="rev" href="https://github.com/jagritsinghsheoran-bit/jagritsheoran.dev/commits/main" hidden><i aria-hidden="true"></i><span class="rev-text"></span></a>
+      <a href="/">Back to the start</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
