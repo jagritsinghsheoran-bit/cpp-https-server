@@ -17,6 +17,8 @@
 
 #include "tls.h"
 
+#include "like_counter.h"
+
 constexpr int first_request_timeout=5;//seconds to wait for the first request on a new connection
 constexpr int keep_alive_timeout=2;//seconds to wait for the next request on a keep-alive connection
 
@@ -40,7 +42,7 @@ Response file_error_response(FileError e)
     }
     return error_response(500, "Internal Server Error");
 }
-void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool)
+void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool,LikeCounter& likes)
 {
     bool timeout_shortened=false;
     while(true)
@@ -96,6 +98,42 @@ void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::
         //other clients waiting for a worker -> answer this one and close, so the worker moves on
         bool keep_alive=wants_keep_alive(*req)&&!pipelined&&!pool.has_waiting();
         bool include_body=req->method!=RequestMethod::Head;
+        if(req->path=="/api/likes")
+        {
+            Response r{};
+            if(req->method==RequestMethod::Post)
+            {
+                auto n=likes.like();
+                if(!n)
+                {
+                    std::cerr<<"like failed: "<<n.error()<<"\n";
+                    r=error_response(500,"Internal Server Error");
+                }
+                else
+                {
+                    r.body="{\"likes\":"+std::to_string(*n)+"}";
+                }
+            }
+            else if(req->method==RequestMethod::Get||req->method==RequestMethod::Head)
+            {
+                r.body="{\"likes\":"+std::to_string(likes.count())+"}";
+            }
+            else
+            {
+                r=error_response(405,"Method Not Allowed");
+                r.headers.push_back({"Allow","GET, HEAD, POST"});
+            }
+            if(r.status_code==200)
+            {
+                r.headers.push_back({"Content-Type","application/json"});
+                r.headers.push_back({"Cache-Control","no-store"});
+            }
+            if(!send_response(conn,r,include_body,keep_alive)||!keep_alive)
+            {
+                return;
+            }
+            continue;
+        }
         //check if the method is supported->
         if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
         {
@@ -148,14 +186,14 @@ void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::
         //keep-alive: loop and wait for the next request on the same connection
     }
 }
-void handle_client(const FileDescriptor& new_fd,SSL_CTX* tls_ctx,const std::filesystem::path& root,const ThreadPool& pool)
+void handle_client(const FileDescriptor& new_fd,SSL_CTX* tls_ctx,const std::filesystem::path& root,const ThreadPool& pool,LikeCounter& likes)
 {
     auto conn=TlsConnection::accept(tls_ctx,new_fd.get());
     if(!conn)
     {
         return;
     }
-    serve_requests(*conn,new_fd,root,pool);
+    serve_requests(*conn,new_fd,root,pool,likes);
     conn->shutdown();
 
 }
@@ -179,6 +217,7 @@ int main(int argc,char* argv[])
     std::filesystem::path root = "www";
     std::filesystem::path cert="certs/cert.pem";
     std::filesystem::path key="certs/key.pem";
+    std::filesystem::path data="data";
     const char* port="8080";
     int threads = std::thread::hardware_concurrency();
 
@@ -189,6 +228,21 @@ int main(int argc,char* argv[])
     if (auto c=get_option(argc,argv,"--cert"))  cert=c;
     if (auto k=get_option(argc,argv,"--key"))    key=k;
     if (auto p=get_option(argc,argv,"--port"))  port=p;
+    if (auto d=get_option(argc,argv,"--data"))   data=d;
+    std::error_code ec;
+    std::filesystem::create_directories(data,ec);
+    if(ec)
+    {
+        std::cerr<<"Can't create data directory "<<data.string()<<": "<<ec.message()<<"\n";
+        return 1;
+    }
+    auto opened = LikeCounter::open(data/"likes.txt");
+    if(!opened)
+    {
+        std::cerr<<"Like counter: "<<opened.error()<<"\n";
+        return 1;
+    }
+    auto likes=std::move(*opened);
 
     if (threads<1||threads>1024)
     {
@@ -197,7 +251,6 @@ int main(int argc,char* argv[])
     }
 
     std::filesystem::path root_arg = root;//what the user typed, for the error message
-    std::error_code ec;
     root = std::filesystem::canonical(root, ec);
     if (ec || !std::filesystem::is_directory(root, ec))
     {
@@ -247,8 +300,8 @@ int main(int argc,char* argv[])
 
     //the handler refers to the pool it belongs to. this is safe: workers only run the handler for a
     //submitted connection, and submit() is called after the constructor has finished
-    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root,&thread_pool,&tls_ctx](const FileDescriptor& fd){
-        handle_client(fd,tls_ctx.get(),root,thread_pool);
+    ThreadPool thread_pool(static_cast<std::size_t>(threads),[&root,&thread_pool,&tls_ctx,&likes](const FileDescriptor& fd){
+        handle_client(fd,tls_ctx.get(),root,thread_pool,*likes);
     });
 
     std::cout<<"Serving "<<root.string()<<" with "<<threads<<" threads on https://localhost:"<<port<<"\n";

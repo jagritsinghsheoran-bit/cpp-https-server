@@ -31,3 +31,4 @@ build-*/
 # clangd index
 .cache/
 certs/
+data/

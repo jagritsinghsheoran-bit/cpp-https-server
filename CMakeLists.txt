@@ -26,7 +26,7 @@ add_library(http src/http.cpp)
 add_library(files src/file_service.cpp)
 
 # executable
-add_executable(server src/server.cpp src/thread_pool.cpp)
+add_executable(server src/server.cpp src/thread_pool.cpp src/like_counter.cpp)
 target_link_libraries(server PRIVATE net http files tls Threads::Threads)
 
 # shared settings for every target
