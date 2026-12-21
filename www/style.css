@@ -984,8 +984,7 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   100% { transform: translate(-50%, -26px); opacity: 0; }
 }
 
-/* the tricks (see site.js): pixels drawn on their own while the real heart hides */
-.heart-art.split .heart-fill, .heart-art.split .heart-line, .heart-art.split-fill > .heart-fill { visibility: hidden; }
+/* little hearts that flutter up when the heart is pressed after the like */
 .mini-heart {
   position: absolute;
   left: 50%;
