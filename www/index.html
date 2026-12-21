@@ -124,8 +124,8 @@
     <div class="reveal">
       <div class="proj-meta"><time datetime="2026-10">Oct 2026 – now</time><span class="status live"><i aria-hidden="true"></i>Live: serving this page</span></div>
       <h2 class="section-title">An HTTPS server, from scratch</h2>
-      <p class="made">C++23 on the Linux socket API, with OpenSSL.</p>
-      <p>A static file server where I wrote the HTTP/1.1 parser, the file handling and the thread pool myself; the encryption comes from OpenSSL. With 4 worker threads it serves about 94,000 small files a second. It is serving this page.</p>
+      <p class="made">C++23 on the Linux socket API.</p>
+      <p>A static file server. I wrote the HTTP/1.1 parsing, the file handling and the thread pool; OpenSSL does the encryption. With a worker thread for each connection, it answers about 130,000 small HTTPS requests a second on my laptop.</p>
       <ul class="tags" aria-label="Built with">
         <li>C++23</li><li>POSIX sockets</li><li>OpenSSL</li><li>HTTP/1.1</li><li>Thread pool</li><li>CMake</li><li>Linux</li>
       </ul>
@@ -148,8 +148,8 @@ Connection: <span data-h="connection">keep-alive</span></pre>
       <div class="proj-meta"><time datetime="2026-10-16">16 – 24 Oct 2026</time><span class="status"><i aria-hidden="true"></i>Released v0.2.0</span></div>
       <h2 class="section-title">A multithreaded file search engine</h2>
       <p class="made">C++20, standard library only. A console app for Windows.</p>
-      <p>Point it at a folder of text files and it builds an index, then answers searches ranked by relevance (BM25, the scoring behind many search engines). Indexing is split across one thread per core; each builds its own index and they are merged at the end, so no locks are needed. On 10,000 files (100 MiB) that brought indexing from 3.2 s to 2.3 s.</p>
-      <p>The hardest bug: the parallel merge dropped the token totals, so every score came out as 0. Fixing it also made searches about 50 times faster.</p>
+      <p>Point it at a folder of text files and it builds an index, then ranks searches by relevance with BM25, the scoring many search engines use. Each worker thread indexes its own share of the files, and the indexes are merged at the end, so no locks are needed. On 10,000 files (100 MiB) that took indexing from 3.2 s to 2.3 s.</p>
+      <p>The hardest bug: after the parallel merge, every score came out as 0. Keeping a running total of document lengths fixed it, and made searches much faster too.</p>
       <ul class="tags" aria-label="Built with">
         <li>C++20</li><li>std::jthread</li><li>Inverted index</li><li>BM25</li><li>MSVC</li><li>Windows</li>
       </ul>
@@ -167,19 +167,19 @@ Connection: <span data-h="connection">keep-alive</span></pre>
 
   <section class="workbench" id="workbench">
     <h2 class="section-title reveal">Workbench</h2>
-    <p class="reveal">What I work with, from writing the code to running it.</p>
+    <p class="reveal">What I use, from writing code to running it.</p>
     <div class="bench">
       <div class="bench-col reveal" style="--delay: 0ms">
         <h3 class="pixel-label">Write</h3>
         <ul>
-        <li class="tool"><span class="px" data-pix="cpp" data-scale="3"></span><div><h4>C++</h4><p>My main language: modern C++, 20 and 23. I learnt it properly by working through all of learncpp.com.</p></div></li>
+        <li class="tool"><span class="px" data-pix="cpp" data-scale="3"></span><div><h4>C++</h4><p>My main language, in its C++20 and C++23 versions. I learnt it properly by working through all of learncpp.com.</p></div></li>
         <li class="tool"><span class="px" data-pix="editor" data-scale="3"></span><div><h4>Visual Studio and VS Code</h4><p>Visual Studio with MSVC for Windows projects, VS Code for everything else.</p></div></li>
         </ul>
       </div>
       <div class="bench-col reveal" style="--delay: 80ms">
         <h3 class="pixel-label">Build</h3>
         <ul>
-        <li class="tool"><span class="px" data-pix="hammer" data-scale="3"></span><div><h4>CMake</h4><p>Describes how a project is built: a debug build with every check turned on, and a fast release build.</p></div></li>
+        <li class="tool"><span class="px" data-pix="hammer" data-scale="3"></span><div><h4>CMake</h4><p>How my projects build: a debug build with every check on, and a fast release build.</p></div></li>
         <li class="tool"><span class="px" data-pix="gear" data-scale="3"></span><div><h4>GCC, Clang and MSVC</h4><p>The compilers I build with. Each one warns about different mistakes.</p></div></li>
         </ul>
       </div>
@@ -187,7 +187,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
         <h3 class="pixel-label">Check</h3>
         <ul>
         <li class="tool"><span class="px" data-pix="magnifier" data-scale="3"></span><div><h4>Sanitizers</h4><p>AddressSanitizer and UBSan in every debug build: a memory bug stops the program at the line that caused it.</p></div></li>
-        <li class="tool"><span class="px" data-pix="stopwatch" data-scale="3"></span><div><h4>wrk</h4><p>Load testing anything that speaks HTTP. Repeated runs and medians, not one lucky number.</p></div></li>
+        <li class="tool"><span class="px" data-pix="stopwatch" data-scale="3"></span><div><h4>wrk</h4><p>Load testing for anything that speaks HTTP. Repeated runs and medians, not one lucky number.</p></div></li>
         </ul>
       </div>
       <div class="bench-col reveal" style="--delay: 240ms">
@@ -201,7 +201,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
     </div>
     <div class="familiar reveal">
       <h3 class="pixel-label">Familiar with</h3>
-      <p>From my coursework at MIT Bengaluru, semesters 1 to 3. I can work in them, but they’re not what I build with.</p>
+      <p>From my first three semesters of coursework. I can work in them, but they’re not what I build with.</p>
       <ul>
         <li><span class="px" data-pix="snake" data-scale="2"></span>Python</li>
         <li><span class="px" data-pix="cup" data-scale="2"></span>Java</li>
@@ -215,9 +215,9 @@ Connection: <span data-h="connection">keep-alive</span></pre>
       <h3>Now <span class="stamp">December 2026</span></h3>
       <dl>
         <dt>Building</dt>
-        <dd>Putting my web server on the internet. It’s the HTTPS server above, written from scratch in C++. It is moving onto a small rented Linux machine (a VPS), with a free Let’s Encrypt certificate and a system service that restarts it if it ever crashes, so it can serve this site to everyone.</dd>
+        <dd>Putting my HTTPS server on the internet: a small rented Linux machine (a VPS), a free Let’s Encrypt certificate, and a service that restarts it if it ever stops.</dd>
         <dt>Next</dt>
-        <dd>A second way for the server to handle connections. Today a fixed pool of threads takes them in turn; I’ll rewrite that as one <code>epoll</code> event loop, the approach servers like nginx use, and benchmark the two against each other.</dd>
+        <dd>A second way for the server to handle connections. Today a fixed pool of threads takes them in turn. Next I’ll write one <code>epoll</code> event loop, the way nginx does it, and benchmark the two.</dd>
       </dl>
     </div>
     <div class="reveal" style="--delay: 100ms">
@@ -228,7 +228,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
 
   <section class="log" id="log" aria-labelledby="log-title">
     <h2 class="section-title reveal" id="log-title">Recent commits</h2>
-    <p class="reveal">The latest changes to my two projects, fetched from GitHub when you scroll here.</p>
+    <p class="reveal">The latest changes to both projects, fetched from GitHub when you scroll here.</p>
     <ol class="commits reveal" id="commits" aria-live="polite" aria-busy="true"></ol>
     <div class="log-all reveal">
       <p>Full histories on GitHub</p>
@@ -246,7 +246,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
     <div class="outro-top">
     <div class="reveal">
       <h2><span>Let’s build</span><span>something.</span></h2>
-      <p>If you want to talk about any of this, or work on something together, write to me. I read everything.</p>
+      <p>If you want to talk about any of this, or build something together, write to me. I read everything.</p>
       <p class="clock" id="clock"></p>
       <div class="reach">
         <!-- arrow button: Uiverse.io by gharsh11032000, MIT (see style.css) -->

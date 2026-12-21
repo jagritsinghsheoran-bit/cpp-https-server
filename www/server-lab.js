@@ -80,8 +80,8 @@
         return "A file that exists, asked for with " + method + ". The Content-Type comes from its extension.";
       }
       if (code === 400) return /%(?![0-9a-fA-F]{2})/.test(path) ? "A % has to be followed by two hex digits. This one isn’t, so the parser turns the request down before it looks at the disk, and hangs up." : "The parser couldn’t accept that request, so it answers 400 and hangs up.";
-      if (code === 403) return /(^|\/)\.\.(\/|$)/.test(decoded) ? "Once %2f is decoded into a slash, the path has a .. segment: a step up and out of the site’s folder. Refused before anything is opened." : "That’s a folder with no index.html in it, so there’s nothing the server will show.";
-      if (code === 404) return /(^|\/)\./.test(decoded) ? "Names starting with a dot are treated as missing, so .git doesn’t seem to exist, whether or not it does." : "There’s no file at that path. The body is my 404 page, the start of which is above.";
+      if (code === 403) return /(^|\/)\.\.(\/|$)/.test(decoded) ? "Decoded, the path has a .. segment: a step up and out of the site’s folder. Refused before anything is opened." : "That’s a folder with no index.html in it, so there’s nothing the server will show.";
+      if (code === 404) return /(^|\/)\./.test(decoded) ? "Names starting with a dot are treated as missing, so .git doesn’t seem to exist, whether or not it does." : "There’s no file at that path. The body is my 404 page; its first line is above.";
       if (code === 405) return method + " is a real HTTP method, but " + (api ? "the like counter only takes GET, HEAD and POST." : "files only answer GET and HEAD.") + " The Allow header says what would work.";
       if (code === 413) return "The body is " + kib(picked(bodyPick)) + ". The server reads Content-Length, sees more than 16 KiB, answers without reading the rest and hangs up.";
       if (code === 431) return "The headers ran past 8 KiB before the blank line that ends them, so the server stopped reading and hung up.";
@@ -117,7 +117,7 @@
           ch.animate([{ transform: "none" }, { transform: "translateY(-7px)", offset: 0.4 }, { transform: "none" }], { duration: 520, delay: 300 + i * 70, easing: "ease-in-out" });
           setTimeout(function () { sparkle(ch, true); }, 420 + i * 70);
         });
-        setTimeout(function () { pgWhy.appendChild(document.createTextNode(" That’s all eight: every answer it can give a browser.")); }, 400);
+        setTimeout(function () { pgWhy.appendChild(document.createTextNode(" That’s all eight. The other two, 500 and 505, can’t be reached from a browser.")); }, 400);
       }
     };
 
@@ -765,16 +765,17 @@
       "47f2c56|12-22|1778|9|Document request bodies, 405 and branches",
       "56283dc|12-22|1779|9|Serve .pdf as application/pdf, so browsers open PDFs instead of downloading them",
       "b0eef1f|12-22|1797|9|Serve root/404.html for missing files when it exists",
-      "3e6ac34|12-22|1799|9|Serve .xml as application/xml and .woff2 as font/woff2"
+      "3e6ac34|12-22|1799|9|Serve .xml as application/xml and .woff2 as font/woff2",
+      "e55f4e3|12-22|1799|9|Shorten the README and move details into docs/"
     ];
-    var STAGES = { 1: "A socket", 2: "An echo server", 3: "Owning its resources", 4: "Speaking HTTP", 5: "Serving files", 6: "The first benchmark", 7: "Thread pool and keep-alive", 8: "HTTPS", 9: "Going live" };
+    var STAGES = { 1: "A socket", 2: "An echo server", 3: "Owning its resources", 4: "Speaking HTTP", 5: "Serving files", 6: "The first benchmark", 7: "Thread pool and keep-alive", 8: "HTTPS", 9: "Getting ready for this site" };
     var STAGE_NOTE = {
       1: "A TCP server and a client: socket, bind, listen, accept, send. Nothing to measure yet.",
       2: "An echo server that copes with partial sends and clients that vanish.",
       3: "Sockets owned by an RAII class, errors returned as std::expected, and sanitizers on in debug builds (stage 0).",
       4: "It reads a request, parses it and answers in HTTP/1.1. Not benchmarked yet.",
       5: "It serves real files from a folder, and refuses paths that try to leave it. Not benchmarked yet.",
-      9: "What this site needed since stage 8: request bodies, 405s, a 404 page and more MIME types. Not benchmarked since."
+      9: "Since stage 8: a --port option, request bodies, 405s, a 404 page and more MIME types, for this site. Not benchmarked since."
     };
     var RUNS = {
       "a75942d": { rps: 45349, note: "One thread, and a new connection for every request." },
@@ -906,7 +907,7 @@
       /* stage numbers */
       Object.keys(gx).forEach(function (st) {
         var gr = gx[st], on = Number(st) === s.st;
-        text(st === "9" ? "live" : st, (gr.a + gr.b + 1) / 2, yS + Math.round(11 * dprNow / TU), on ? COL.ink : COL.muted, "center", on ? 700 : 500);
+        text(st === "9" ? "site" : st, (gr.a + gr.b + 1) / 2, yS + Math.round(11 * dprNow / TU), on ? COL.ink : COL.muted, "center", on ? 700 : 500);
         if (on) rect(gr.a, yS - 1, gr.b - gr.a + 1, 1, COL.ink);
       });
 
