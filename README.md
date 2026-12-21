@@ -36,9 +36,11 @@ The server parses HTTP/1.1 requests, decodes the target, and serves files from a
 ## Branches
 
 - `main` is the generic static HTTPS server. Anyone can clone it and use it.
-- `site` is my own deployment of it, for jagritsheoran.dev. It adds a small like counter API (`/api/likes`) and will hold my site's frontend.
+- `site` is my own deployment of it, for jagritsheoran.dev. It adds a small like counter API (`/api/likes`), and its `www/` holds my site's frontend in place of the demo site.
 
 Server features are developed on `main` and merged into `site`. Site-only code never goes back into `main`.
+
+Each branch keeps its own `www/`: the demo site on `main`, my site on `site`. So `www/` on `main` is no longer changed; a change there would conflict the next time `main` is merged into `site`.
 
 ## Contents
 
@@ -531,7 +533,7 @@ The server is meant to run on a small Linux VPS. Planned setup (not live yet):
 
 ## Credits
 
-The demo site in `www/`, the benchmark scripts in `bench/` and the results write-up in `docs/benchmarks.md` were generated with Claude (Anthropic). The server code and the benchmark method are my own.
+The site's frontend in `www/`, the benchmark scripts in `bench/` and the results write-up in `docs/benchmarks.md` were generated with Claude (Anthropic). The server code and the benchmark method are my own.
 
 ## References
 
