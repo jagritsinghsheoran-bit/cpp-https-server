@@ -22,7 +22,9 @@ std::string_view get_content_type(const std::string_view path)
     {".gif",  "image/gif"},
     {".svg",  "image/svg+xml"},
     {".ico",  "image/x-icon"},
-    {".pdf",  "application/pdf"}};
+    {".pdf",  "application/pdf"},
+    {".xml",  "application/xml"},
+    {".woff2","font/woff2"}};
     
     //return the last part after and including '.'
     std::string ext=std::filesystem::path(path).extension().string();
