@@ -111,7 +111,7 @@
 
 <main class="wrap">
   <div class="article">
-    <p class="intro reveal">I wanted to understand what actually happens when a browser asks for a page, so I wrote the server myself: about 1,700 lines of C++23 on top of the Linux socket API. The HTTP parsing, the file handling and the threading are mine. The encryption is OpenSSL, because writing my own would be a bad idea.</p>
+    <p class="intro reveal">I wanted to understand what actually happens when a browser asks for a page, so I wrote the server myself: about 1,800 lines of C++23 on top of the Linux socket API. The HTTP parsing, the file handling and the threading are mine. The encryption is OpenSSL, because writing my own would be a bad idea.</p>
     <p class="reveal">Here is the path your request took, in order. The colour of each step matches its part of the bar above.</p>
 
     <h2 class="sr-only">The steps, in order</h2>
@@ -120,16 +120,19 @@
         <h3>A connection arrives</h3>
         <p class="who">The main thread</p>
         <p>Your browser looked up the address and opened a TCP connection to port 443. The server’s main thread spends its life waiting in <code>accept()</code>. When your connection came in, it got a new socket for it, turned off Nagle’s algorithm (more on that below) and put it in a queue.</p>
+        <div class="src" data-src="accept"></div>
       </li>
       <li class="p-connect reveal">
         <h3>A worker picks it up</h3>
         <p class="who">The thread pool</p>
         <p>A fixed set of worker threads sleep on a condition variable until the queue has something in it. One woke up and took your socket. Sockets are wrapped in a move-only type, so exactly one thread owns your connection, and it closes itself when that thread is done with it.</p>
+        <div class="src" data-src="worker"></div>
       </li>
       <li class="p-tls reveal">
         <h3>The TLS handshake</h3>
         <p class="who">The worker, through OpenSSL</p>
         <p>Before anything readable is exchanged, the worker and your browser agree on keys: TLS 1.3 if your browser supports it, 1.2 at the oldest. The certificate is loaded once at startup. A plain <code>http://</code> request gets no answer at all. Browsers never send one here anyway: every <code>.dev</code> domain is on the HSTS preload list, so they go straight to HTTPS.</p>
+        <div class="src" data-src="tls"></div>
       </li>
       <li class="p-wait reveal">
         <h3>Reading the request</h3>
@@ -140,17 +143,20 @@ Host: <span data-r="host">jagritsheoran.dev</span>
 User-Agent: <span data-r="ua">Mozilla/5.0 (...)</span>
 Accept: text/html,...
 <span class="d">(blank line)</span></code></pre>
+        <div class="src" data-src="read"></div>
       </li>
       <li class="p-wait reveal">
         <h3>Parsing it</h3>
         <p class="who">The worker, in the http library</p>
         <p>The first line has to be exactly a method, a target and a version, separated by single spaces. An HTTP/1.1 request needs exactly one <code>Host</code> header. Anything malformed gets <code>400</code>. The parser works on views into the buffer, so nothing is copied until it is known to be valid.</p>
         <p>One path isn’t a file: <code>/api/likes</code>, the like counter at the bottom of <a href="/#likes">the home page</a>. A <code>GET</code> there returns the count as JSON, and a <code>POST</code> adds one, saves it to disk and returns the new count. Every other path is a file, served to <code>GET</code> and <code>HEAD</code> only. The other standard methods get <code>405</code> with an <code>Allow</code> header saying what is allowed, and a method the server doesn’t recognise gets <code>501</code>.</p>
+        <div class="src" data-src="parse"></div>
       </li>
       <li class="p-wait reveal">
         <h3>Finding the file</h3>
         <p class="who">The worker, in the files library</p>
         <p>The path is percent-decoded (<code>%20</code> becomes a space) and the query string is dropped. Then it is checked before it touches the disk: a <code>..</code> segment gets <code>403</code>, a name starting with a dot gets <code>404</code> (so <code>.git</code> doesn’t seem to exist), and the final path, with symlinks resolved, has to still be inside the site folder. A directory is served as its <code>index.html</code>.</p>
+        <div class="src" data-src="resolve"></div>
       </li>
       <li class="p-receive reveal">
         <h3>The response</h3>
@@ -161,6 +167,7 @@ Content-Type: <span data-h="content-type">text/html; charset=utf-8</span>
 Content-Length: <span data-h="content-length">…</span>
 Connection: <span data-h="connection">keep-alive</span></code></pre>
         <p>The connection then stays open, so the stylesheet came over the same connection without a second handshake. If nothing else arrives within 2 seconds, the worker closes it and goes back to the queue.</p>
+        <div class="src" data-src="response"></div>
       </li>
     </ol>
 
@@ -266,6 +273,26 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
       </div>
     </div>
     <p class="pool-note reveal">Each square is a request, coloured by visitor; a visitor asks for three files. A worker glows amber while it holds an idle connection. Start on the first try, then switch keep-alive to fixed and watch the queue drain.</p>
+  </section>
+
+  <section class="lab" id="timeline" aria-labelledby="timeline-title">
+    <h2 class="reveal" id="timeline-title">From a socket to HTTPS</h2>
+    <p class="lab-lede reveal">Every commit, from the first socket to the server you’re reading this on. The bars are the lines of C++ at each commit. Above them is how many requests a second it answered, from the first benchmark in stage 6 on: a 1 KiB file, 100 clients at once.</p>
+    <div class="tl reveal" id="tl">
+      <div class="tl-stage"><canvas id="tl-canvas" tabindex="0" role="slider" aria-label="Commits, oldest to newest" aria-valuemin="1"></canvas></div>
+      <div class="tl-read">
+        <div class="tl-words">
+          <p class="tl-title" id="tl-title">&nbsp;</p>
+          <p class="tl-commit"><a id="tl-hash" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/commits/main">&nbsp;</a><span class="tl-date" id="tl-date"></span><span id="tl-msg"></span></p>
+          <p class="tl-note" id="tl-note"></p>
+        </div>
+        <dl class="pool-stats tl-stats">
+          <div><dt>Lines of C++</dt><dd id="tl-loc">–</dd></div>
+          <div><dt>Requests/s</dt><dd id="tl-rps">–</dd></div>
+        </dl>
+      </div>
+    </div>
+    <p class="pool-note reveal">Hover or drag across it, or focus it and use the arrow keys. Page Up and Page Down jump a stage.</p>
   </section>
 
   <div class="article">
