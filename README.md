@@ -338,6 +338,7 @@ Every filesystem call uses the `std::error_code` overload, so a problem such as 
 | `.json` | `application/json` |
 | `.txt` | `text/plain; charset=utf-8` |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.ico` | the matching `image/...` type |
+| `.pdf` | `application/pdf` |
 | anything else | `application/octet-stream` (the browser downloads it instead of displaying it) |
 
 ### Status codes
