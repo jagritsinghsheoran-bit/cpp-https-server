@@ -70,20 +70,42 @@ void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::
             send_response(conn,error_response(s.code,s.reason),true,false);
             return;
         }
-
-        //check if the method is supported->
-        if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
+        auto body_len=body_length(*req);
+        if(!body_len)
         {
-            Status s{501,"Not Implemented"};
+            Status s=body_len.error();
             send_response(conn,error_response(s.code,s.reason),true,false);
             return;
         }
-
-        //bytes after the end of this request = client is pipelining -> answer this one and close
-        bool pipelined=raw->size()>raw->find("\r\n\r\n")+4;
+        std::size_t header_end=raw->find("\r\n\r\n")+4;
+        std::string already=raw->substr(header_end);//get the body -> the part after \r\n\r\n
+        if(*body_len>0)
+        {
+            auto body=read_body(conn,already,*body_len);
+            if(!body)
+            {
+                return;
+            }
+            else
+            {
+                already=std::move(*body);
+            }
+        }
+        req->body=already.substr(0,*body_len);
+        bool pipelined=already.size()>*body_len;
         //other clients waiting for a worker -> answer this one and close, so the worker moves on
         bool keep_alive=wants_keep_alive(*req)&&!pipelined&&!pool.has_waiting();
         bool include_body=req->method!=RequestMethod::Head;
+        //check if the method is supported->
+        if((*req).method!=RequestMethod::Get&&(*req).method!=RequestMethod::Head)
+        {
+            Response r=error_response(405,"Method Not Allowed");
+            r.headers.push_back({"Allow","GET, HEAD"});
+            send_response(conn,r,true,false);
+            return;
+        }
+
+
 
         //404/403/500 are normal answers: build the response, send once at the bottom
         Response response{};
@@ -138,7 +160,6 @@ void handle_client(const FileDescriptor& new_fd,SSL_CTX* tls_ctx,const std::file
 
 }
 
-
 const char* get_option(int argc,char* argv[],std::string_view name)
 {
     for(int i=1;i+1<argc;++i)
@@ -168,7 +189,6 @@ int main(int argc,char* argv[])
     if (auto c=get_option(argc,argv,"--cert"))  cert=c;
     if (auto k=get_option(argc,argv,"--key"))    key=k;
     if (auto p=get_option(argc,argv,"--port"))  port=p;
-
 
     if (threads<1||threads>1024)
     {

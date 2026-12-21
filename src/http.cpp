@@ -1,5 +1,6 @@
 #include "http.h"
 #include <unordered_map>
+#include <charconv>//for std::from_chars in body_length()
 namespace
 {
    
@@ -589,4 +590,61 @@ bool wants_keep_alive(const Request& req)
         return false;
     }
     return true;
+}
+
+
+
+
+//Functions for adding POST capabilites
+
+std::expected<std::size_t,Status>body_length(const Request& req)
+{
+    //rules 
+    //1. no transfer encoding
+    //2. only one content-length header     400
+    //3. no content lenght headet return 0
+    //4. vlaue isnt only digits     400
+    //5. value over max body size       413
+    //6.return value
+
+    std::size_t content_length_header_count=0;
+    std::string_view value;
+    //loop through the headers if transfer-encoding present 501 close this doesnt support chunky bodies 
+    for(const auto& header:req.headers)
+    {
+        if(header.name=="transfer-encoding")
+        {
+            return std::unexpected(Status{501,"Not Implemented"});
+        }
+        if(header.name=="content-length")
+        {
+            content_length_header_count++;
+            if(content_length_header_count>1)
+            {
+            
+                return std::unexpected(Status{400,"Bad Request"});
+            }
+            value=header.value;
+
+        }        
+    }
+    if(content_length_header_count==0)
+    {
+        return 0;
+    }
+    else
+    {
+        std::size_t n=0;
+        auto [ptr,ec]=std::from_chars(value.data(),value.data()+value.size(),n);
+        if(ec!=std::errc{}||ptr!=value.data()+value.size())
+        {
+            return std::unexpected(Status{400,"Bad Request"});
+        }
+        if(n>max_body_size)
+        {
+            return std::unexpected(Status{413,"Content Too Large"});
+        }
+        return n;
+    }
+
 }

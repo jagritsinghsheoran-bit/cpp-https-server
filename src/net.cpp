@@ -53,10 +53,6 @@ void *get_in_addr(struct sockaddr *sa)
 }
 
 
-
-
-
-
 std::expected<std::string,ReadError> read_request(TlsConnection& conn)
 {
     std::string request;
@@ -137,4 +133,33 @@ std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds
         return std::unexpected(errno);
     }
     return {};
+}
+
+
+[[nodiscard]] std::expected<std::string,ReadError> read_body(TlsConnection& conn,std::string body,std::size_t body_len)
+{
+    char buf[constants::maxBufferSize];
+    while(body.size()<body_len)
+    {
+        auto n=conn.read(buf,constants::maxBufferSize);
+        if(!n)
+        {
+            ReadError err;
+            switch(n.error())
+            {
+                case TlsIoError::Closed:
+                    err.kind=Closed;
+                    break;
+                case TlsIoError::Timeout:
+                    err.kind=Timeout;
+                    break;
+                case TlsIoError::Failed:
+                    err.kind=RecvFailed;
+                    break;
+            }
+            return std::unexpected(err); 
+        }
+        body.append(buf,*n);
+    }
+    return body;
 }

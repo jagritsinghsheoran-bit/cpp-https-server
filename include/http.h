@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+inline constexpr std::size_t max_body_size=16*1024;   // 16 KiB
 
 enum class RequestMethod
 {
@@ -67,6 +68,7 @@ struct Request
     HttpVersion http_ver;
     std::vector<Header>headers;
     std::string path;
+    std::string body;
 };
 
 struct Response
@@ -103,5 +105,7 @@ std::string build_response(const Response& response,bool include_body=true,bool 
 Response error_response(int code, std::string_view reason);   // or take a Status
 //returns a Response object to every possible error 
 
-
 bool wants_keep_alive(const Request& req);
+
+
+std::expected<std::size_t,Status>body_length(const Request& req);

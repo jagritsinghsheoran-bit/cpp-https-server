@@ -66,3 +66,6 @@ std::expected<void,int> set_receive_timeout(const FileDescriptor& fd,int seconds
 
 
 [[nodiscard]] std::expected<std::string,ReadError> read_request(TlsConnection& conn);
+
+
+[[nodiscard]] std::expected<std::string,ReadError> read_body(TlsConnection& conn,std::string body,std::size_t body_len);
