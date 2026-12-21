@@ -485,7 +485,8 @@
   /* ---------- the timing bar ---------- */
   function fmt(ms) { return ms < 10 ? ms.toFixed(1) : String(Math.round(ms)); }
 
-  function drawTiming(n, headline) {
+  function drawTiming(n, headline, delay) {
+    delay = delay || 0;
     var bar = document.getElementById("bar");
     if (!bar || !n || !n.responseEnd) return null;
     var tlsStart = n.secureConnectionStart > 0 ? n.secureConnectionStart : n.connectEnd;
@@ -516,7 +517,7 @@
       seg.style.transitionDuration = Math.max(500, Math.round(len / total * DRAW)) + "ms";
       bar.appendChild(seg);
       var li = document.createElement("li");
-      li.style.animationDelay = (150 + i * 90) + "ms";
+      li.style.animationDelay = (delay + 150 + i * 90) + "ms";
       li.innerHTML = '<i class="c-' + p[0] + '"></i>' + p[1] + '<span class="ms">' + fmt(len) + " ms</span>";
       legend.appendChild(li);
     });
@@ -524,7 +525,8 @@
     document.getElementById("visit-head").innerHTML = headline.replace("%", "<b>" + fmt(total) + " ms</b>");
     bar.hidden = false;
     void bar.offsetWidth; /* restart the draw */
-    requestAnimationFrame(function () { bar.classList.add("drawn"); });
+    if (delay) setTimeout(function () { bar.classList.add("drawn"); }, delay);
+    else requestAnimationFrame(function () { bar.classList.add("drawn"); });
     return { tls: tls };
   }
 
@@ -564,12 +566,14 @@
       });
   }
 
-  function firstDraw() {
+  /* everything is laid out at once, before the hero shows, so nothing below it
+     moves later; only the drawing waits (the bar fills, the legend fades in) */
+  function firstDraw(delay) {
     var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
     if (location.protocol !== "https:" || !nav) return;
-    var r = drawTiming(nav, document.getElementById("visit-head").getAttribute("data-headline") || "This page took % to reach you.");
+    var r = drawTiming(nav, document.getElementById("visit-head").getAttribute("data-headline") || "This page took % to reach you.", delay);
     if (r) setNote(r.tls, true);
-    sendPacket();
+    setTimeout(sendPacket, delay);
   }
 
   /* ---------- the page-load moment ----------
@@ -580,8 +584,8 @@
   function start() {
     if (started) return;
     started = true;
+    if (document.getElementById("bar")) firstDraw(reduce ? 0 : 650);
     if (hero) hero.classList.add("ready");
-    if (document.getElementById("bar")) setTimeout(firstDraw, reduce ? 0 : 650);
   }
   function whenLoaded(fn) {
     if (document.readyState === "complete") fn();

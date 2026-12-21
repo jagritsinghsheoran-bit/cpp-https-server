@@ -1,3 +1,73 @@
+/* ---------- fonts ----------
+   Served from this site's own folder rather than Google's, so a visit needs
+   no second connection and nothing is sent to a third party. The files are
+   Google Fonts' latin and latin-ext subsets; each is only downloaded if the
+   page uses a character in its unicode-range. Licences: /fonts/OFL.txt */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-italic-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* jagritsheoran.dev
    One stylesheet for both pages, kept to one file because every new
    connection to the server costs a TLS handshake.
@@ -362,7 +432,10 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
 
 /* the landscape behind the lower part of the hero (drawn by site.js) */
 .land { display: none; }
-.js .hero { padding-bottom: var(--land-clear, 228px); }
+/* the same sizes site.js sets, from the unit worked out in each page's <head>,
+   so nothing moves when the landscape is laid out */
+.js .hero { padding-bottom: var(--land-clear, calc(86 * var(--land-unit, 2px))); }
+@media (max-width: 599.98px) { .js .hero { padding-bottom: var(--land-clear, calc(106 * var(--land-unit, 2px))); } }
 .js .land {
   display: block;
   position: absolute;
@@ -370,15 +443,18 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   right: 0;
   bottom: 0;
   z-index: 0;
-  height: 544px;
+  height: calc(272 * var(--land-unit, 2px));
   overflow: hidden;
   pointer-events: none;
+  /* hidden, not just transparent, until the hero is ready: while the fonts arrive
+     the hero can still change height, and a hidden layer doesn't count as moving */
+  visibility: hidden;
   opacity: 0;
-  transition: opacity 1.4s var(--soft);
+  transition: opacity 1.4s var(--soft), visibility 0s linear 1.4s;
   /* the sky brightens toward the horizon, then the fields take over */
-  background: linear-gradient(to bottom, transparent 0%, var(--horizon) var(--horizon-at, 72%), transparent var(--horizon-at, 72%));
+  background: linear-gradient(to bottom, transparent 0%, var(--horizon) var(--horizon-at, 79.0441%), transparent var(--horizon-at, 79.0441%));
 }
-.js .hero.ready .land { opacity: 1; }
+.js .hero.ready .land { visibility: visible; opacity: 1; transition-delay: 0s; }
 /* atmospheric haze: the mountains fade toward the page colour behind the hero
    text, so it stays easy to read, and the valley below stays crisp */
 .land::after {
@@ -1165,6 +1241,20 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   margin-top: 4rem;
   user-select: none;
 }
+/* drawn from an attribute, so it is decoration only and never read as text */
+.bigmark::before { content: attr(data-mark); }
+/* read by screen readers, not shown */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .footline {
   display: flex;
   justify-content: space-between;
@@ -1189,6 +1279,7 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   opacity: 0;
   transition: opacity 0.6s ease, color 0.3s ease;
 }
+.rev[hidden] { display: none; } /* stays out of sight, and out of the tab order, until it has something to say */
 .rev.in { opacity: 1; }
 .rev:hover { color: var(--on-dark); }
 .rev i { width: 6px; height: 6px; background: #5cb38a; flex: none; }

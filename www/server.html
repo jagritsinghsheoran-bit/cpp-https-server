@@ -26,12 +26,18 @@
     if (!t) t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     d.setAttribute("data-theme", t);
     d.classList.add("js");
+    /* the landscape's pixel size, worked out as site.js does, so the hero has its final height from the first paint */
+    var dpr = window.devicePixelRatio || 1;
+    d.style.setProperty("--land-unit", Math.max(2, Math.round(2 * dpr)) / dpr + "px");
   })();
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%2316935f'/%3E%3Cpath fill='%231384cf' d='M9 3h3v8h-1v1H6v-1H5V9h2v1h2z'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=JetBrains+Mono&display=swap">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="canonical" href="https://jagritsheoran.dev/server.html">
+<link rel="preconnect" href="https://api.github.com" crossorigin>
+<link rel="preload" href="/fonts/pixelify-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/cormorant-garamond-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/cormorant-garamond-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script src="/lenis.min.js" defer></script>
 <script src="/site.js" defer></script>
@@ -107,6 +113,7 @@
     <p class="intro reveal">I wanted to understand what actually happens when a browser asks for a page, so I wrote the server myself: about 1,700 lines of C++23 on top of the Linux socket API. The HTTP parsing, the file handling and the threading are mine. The encryption is OpenSSL, because writing my own would be a bad idea.</p>
     <p class="reveal">Here is the path your request took, in order. The colour of each step matches its part of the bar above.</p>
 
+    <h2 class="sr-only">The steps, in order</h2>
     <ol class="steps">
       <li class="p-connect reveal">
         <h3>A connection arrives</h3>
@@ -205,7 +212,7 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
 <footer class="outro" style="padding-top: 3rem">
   <div class="sky" aria-hidden="true"></div>
   <div class="wrap">
-    <div class="bigmark" aria-hidden="true">JSS</div>
+    <div class="bigmark" aria-hidden="true" data-mark="JSS"></div>
     <div class="footline">
       <span>Served by my own HTTPS server, with no framework and no build step.</span>
       <a class="rev" id="rev" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/commits/site" hidden><i aria-hidden="true"></i><span class="rev-text"></span></a>
