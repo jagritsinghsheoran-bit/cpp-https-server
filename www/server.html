@@ -163,6 +163,40 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
       </li>
     </ol>
 
+  </div>
+
+  <section class="lab" id="break" aria-labelledby="break-title">
+    <h2 class="reveal" id="break-title">Try to break it</h2>
+    <p class="lab-lede reveal">Every rule above is live. This sends a real request from your browser to my server and shows exactly what comes back. There are eight different answers to find.</p>
+    <div class="specimen pg reveal">
+      <div class="term-head"><span class="pixel-label">request</span><span class="pixel-label pg-score" id="pg-score">0 of 8 found</span></div>
+      <form class="pg-form" id="pg-form" autocomplete="off">
+        <div class="pg-line">
+          <label class="sr-only" for="pg-method">Method</label>
+          <select id="pg-method"><option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>DELETE</option><option>PATCH</option><option>OPTIONS</option><option>BREW</option></select>
+          <label class="sr-only" for="pg-path">Path</label>
+          <input id="pg-path" type="text" value="/index.html" spellcheck="false" autocapitalize="off" maxlength="200">
+          <button class="key pg-send" type="submit" id="pg-send"><span class="button_top">Send</span></button>
+        </div>
+        <div class="pg-extras">
+          <fieldset class="pick pick-dark" id="pg-body">
+            <legend>Body</legend>
+            <label><input type="radio" name="pg-body" value="0" checked><span>none</span></label><label><input type="radio" name="pg-body" value="1024"><span>1 KiB</span></label><label><input type="radio" name="pg-body" value="20480"><span>20 KiB</span></label>
+          </fieldset>
+          <fieldset class="pick pick-dark" id="pg-pad">
+            <legend>Headers</legend>
+            <label><input type="radio" name="pg-pad" value="0" checked><span>usual</span></label><label><input type="radio" name="pg-pad" value="9216"><span>+9 KiB</span></label>
+          </fieldset>
+        </div>
+      </form>
+      <pre class="pg-out" id="pg-out"><span class="pg-l d">Your request and the server’s answer will show up here.</span></pre>
+    </div>
+    <div class="codes reveal" role="group" aria-label="Answers found so far; pick one to load an example"><button type="button" class="code" data-code="200" title="A file, or the like counter"><span>200</span></button><button type="button" class="code" data-code="400" title="A broken request"><span>400</span></button><button type="button" class="code" data-code="403" title="Climbing out of the folder"><span>403</span></button><button type="button" class="code" data-code="404" title="Nothing there"><span>404</span></button><button type="button" class="code" data-code="405" title="A method files don’t take"><span>405</span></button><button type="button" class="code" data-code="413" title="A body that’s too big"><span>413</span></button><button type="button" class="code" data-code="431" title="Headers that are too big"><span>431</span></button><button type="button" class="code" data-code="501" title="A made-up method"><span>501</span></button></div>
+    <p class="pg-why reveal" id="pg-why" aria-live="polite">Pick a code to load an example, or write your own request.</p>
+  </section>
+
+  <div class="article">
+
     <h2 class="reveal">One bug worth telling</h2>
     <p class="reveal">After adding TLS, 100 KiB files over a single connection were oddly slow: about 205 a second, with nearly every request taking 36 ms. Smaller and larger files were fine.</p>
     <p class="reveal">The cause was Nagle’s algorithm. OpenSSL sends a response as several TLS records, each its own <code>send()</code>. The kernel held the last small one back, waiting for an acknowledgement that the client was itself delaying for up to 40 ms. Setting <code>TCP_NODELAY</code> on each connection fixed it: 27 times faster.</p>
@@ -199,6 +233,41 @@ Connection: <span data-h="connection">keep-alive</span></code></pre>
       <figcaption>Light: one thread. Dark: a pool of 4 workers on 4 cores. 2.1, 2.9 and 4.0 times faster.</figcaption>
     </figure>
     <p class="reveal">Large files scale almost perfectly, because the work is copying bytes and four workers copy in parallel. Small files stop at about twice as fast, because then the limit is the main thread accepting connections and the cost of opening each one. The full method and every run are in the <a href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/blob/main/docs/benchmarks.md">benchmark notes</a>.</p>
+
+
+  </div>
+
+  <section class="lab" id="pool" aria-labelledby="pool-title">
+    <h2 class="reveal" id="pool-title">Four workers, one queue</h2>
+    <p class="lab-lede reveal">With keep-alive, a worker stays with its connection until the client is done. Browsers are never quite done: they keep a connection open in case they need it again. So in my first version, four visitors could hold all four workers while everyone else waited in the queue. The fix closes an idle connection after 2 seconds, and answers with <code>Connection: close</code> whenever someone is waiting.</p>
+    <div class="pool reveal" id="pool-sim">
+      <div class="pool-top">
+        <fieldset class="pick" id="pool-mode">
+          <legend>Keep-alive</legend>
+          <label><input type="radio" name="pool-mode" value="none"><span>off</span></label><label><input type="radio" name="pool-mode" value="first" checked><span>first try</span></label><label><input type="radio" name="pool-mode" value="fixed"><span>fixed</span></label>
+        </fieldset>
+        <div class="pool-buttons">
+          <button class="key icon-key" type="button" id="pool-play" aria-label="Pause" title="Pause"><span class="button_top"><svg viewBox="0 0 7 7" aria-hidden="true"><path class="i-pause" d="M1 0h2v7H1zM4 0h2v7H4z"/><path class="i-play" d="M1 0h1v1h1v1h1v1h1v1H4v1H3v1H2v1H1z"/></svg></span></button>
+          <button class="key icon-key" type="button" id="pool-reset" aria-label="Start again" title="Start again"><span class="button_top"><svg viewBox="0 0 7 7" aria-hidden="true"><path d="M2 0h4v1h1v1H5v1H4V1H2v1H1v3h1v1h3V5h1v1H5v1H2V6H1V5H0V2h1V1h1z"/></svg></span></button>
+        </div>
+      </div>
+      <div class="pool-stage"><canvas id="pool-canvas" role="img" aria-label="Requests queue on the left and are picked up by worker threads on the right."></canvas></div>
+      <div class="pool-bottom">
+        <div class="pool-sliders">
+          <label class="pool-slider"><span>Workers <b id="pool-workers-out">4</b></span><input type="range" id="pool-workers" min="1" max="8" step="1" value="4"></label>
+          <label class="pool-slider"><span>Visitors a second <b id="pool-rate-out">1.5</b></span><input type="range" id="pool-rate" min="0.5" max="5" step="0.5" value="1.5"></label>
+        </div>
+        <dl class="pool-stats">
+          <div><dt>Queued</dt><dd id="pool-q">0</dd></div>
+          <div><dt>Longest wait</dt><dd id="pool-wait">–</dd></div>
+          <div><dt>Answered/s</dt><dd id="pool-served">0</dd></div>
+        </dl>
+      </div>
+    </div>
+    <p class="pool-note reveal">Each square is a request, coloured by visitor; a visitor asks for three files. A worker glows amber while it holds an idle connection. Start on the first try, then switch keep-alive to fixed and watch the queue drain.</p>
+  </section>
+
+  <div class="article">
 
     <h2 class="reveal">What it doesn’t do</h2>
     <p class="reveal">This site is shaped around the server’s limits. It sends no caching headers and no compression, and every new connection costs a handshake, so the site is two pages, one stylesheet and one script. It also reads each file whole into memory, listens on IPv4 only, and needs a restart when the certificate renews. Some of that is next: an <code>epoll</code> event loop to compare against the thread pool, then caching headers and <code>sendfile()</code>.</p>
