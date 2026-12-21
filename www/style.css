@@ -384,6 +384,19 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
 /* "Try to break it" */
 .pg { padding-bottom: 1rem; }
 .pg-score { transition: color 0.4s ease; }
+.pg-head-right { display: flex; align-items: center; gap: 1.1rem; }
+.pg-share {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0.15rem 0;
+  cursor: pointer;
+  color: var(--accent-2);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+@media (hover: hover) { .pg-share:hover { color: var(--on-dark); } }
 .pg-score.all { color: #86dcc6; }
 .pg-line { display: flex; gap: 0.6rem; align-items: stretch; }
 .pg-line select, .pg-line input {
@@ -1443,6 +1456,37 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--a
   font-size: 1.05rem;
 }
 .footline { align-items: center; }
+/* room for the back-to-top button under the last line on phones */
+@media (max-width: 40rem) { .footline { padding-bottom: 5.5rem; } }
+
+/* the keyboard focus ring (site.js draws it; this is its look). Four edges,
+   no corners: a square ring with pixel-notched corners. */
+.focus-ring {
+  --ring: var(--accent);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 -3px 0 var(--ring), 0 3px 0 var(--ring), -3px 0 0 var(--ring), 3px 0 0 var(--ring);
+  transition: opacity 0.15s ease;
+}
+.focus-ring.light { --ring: #7bbae0; }
+.focus-ring.on { opacity: 1; animation: ring-pop 0.28s var(--soft); }
+.focus-ring.glide { transition: opacity 0.15s ease, transform 0.22s var(--soft), width 0.22s var(--soft), height 0.22s var(--soft); }
+@keyframes ring-pop { from { scale: 1.12; } }
+@media (prefers-reduced-motion: reduce) { .focus-ring.on { animation: none; } }
+@media (forced-colors: active) { .focus-ring { display: none; } }
+/* with the ring drawn, the browser's own outline would be a second ring */
+@media not (forced-colors: active) {
+  .ring-on :focus-visible,
+  .ring-on .pick input:focus-visible + span,
+  .ring-on .mode-switch__input:focus-visible + .mode-switch__slider,
+  .ring-on .heart:focus-visible { outline: none; }
+  .ring-on input[type="range"]:focus-visible::-webkit-slider-thumb { outline: none; }
+  .ring-on input[type="range"]:focus-visible::-moz-range-thumb { outline: none; }
+}
 
 /* the site's latest commit, from GitHub (filled in by site.js) */
 .rev {
