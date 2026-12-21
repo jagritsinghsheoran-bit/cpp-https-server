@@ -2329,6 +2329,7 @@
       pctx.font = "500 " + Math.round(12 * dpr) + "px " + getComputedStyle(document.documentElement).getPropertyValue("--pixel");
       pctx.fillStyle = PCOL.muted;
       pctx.textBaseline = "top";
+      pctx.textRendering = "optimizeSpeed"; /* no ligatures: the pixel font has no fi/fl glyphs */
       pctx.fillText(text, Math.round(x * U), Math.round(y * U));
     };
     var draw = function () {
