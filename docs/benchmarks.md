@@ -27,15 +27,24 @@
 
 ## How to run
 
+These are the steps for the current server (HTTPS, thread pool). Stage 6 was run with the single-threaded server on core 0.
+
 1. Build Release:
    ```
    cmake -B build-release -DCMAKE_BUILD_TYPE=Release
    cmake --build build-release
    ```
-2. Start the server: `taskset -c 0 ./build-release/server > /dev/null`
-3. In another terminal, run the benchmark: `./bench/run.sh <label>`
-4. Make the tables: `python3 bench/summarize.py bench/results/<label>`
-5. Paste the tables into this file.
+2. Make the test files (once):
+   ```
+   mkdir -p www/bench
+   head -c 1K /dev/urandom > www/bench/1k.bin
+   head -c 100K /dev/urandom > www/bench/100k.bin
+   head -c 10M /dev/urandom > www/bench/10m.bin
+   ```
+3. Start the server, one worker per performance core: `taskset -c 0,2,4,6 ./build-release/server --threads 4 > /dev/null`
+4. In another terminal, run the benchmark: `./bench/run.sh <label>` (about 18 minutes; wrk runs on CPUs 8-11; `--quick` checks the script in under two minutes)
+5. Make the tables: `python3 bench/summarize.py bench/results/<label>`
+6. Paste the tables into this file.
 
 ## Stage 6: single-threaded baseline
 
