@@ -4,6 +4,28 @@ An HTTPS server I wrote in C++23 on Linux, to understand what happens between ty
 
 It serves static files over HTTPS. My site, jagritsheoran.dev, is built to run on it (see [Branches](#branches)).
 
+## This branch
+
+This is `site`: the server as it runs jagritsheoran.dev. `www/` holds my site in place of the demo, and the server adds one small API, a like counter.
+
+| Request | Answer |
+|---|---|
+| `GET /api/likes` | `{"likes":N}` (`HEAD`: headers only) |
+| `POST /api/likes` | Adds one like, returns the new count |
+| anything else | `405` with `Allow: GET, HEAD, POST` |
+
+Answers are JSON with `Cache-Control: no-store`. The count lives in `likes.txt` in the `--data` folder (default `data/`, created at startup, not committed). Each like writes `likes.txt.tmp` and renames it over `likes.txt`, so the file never holds half a number. Keep the folder outside `--root`, or it gets served.
+
+For jagritsheoran.dev, the plan is the [VPS setup](docs/deployment.md#deploying-to-a-vps) plus a data folder:
+
+```sh
+./build-release/server --port 443 --threads 32 --root www --data ~/site-data \
+  --cert /etc/letsencrypt/live/jagritsheoran.dev/fullchain.pem \
+  --key /etc/letsencrypt/live/jagritsheoran.dev/privkey.pem
+```
+
+The site's frontend (everything in `www/`: design, HTML, CSS, JavaScript, widgets and pixel art) was designed and built with Claude (Anthropic). The server it runs on, the like counter API and the benchmarks are mine.
+
 ## Quick start
 
 Needs Linux, a C++23 compiler, CMake 3.20+, OpenSSL 3 with its headers, and [mkcert](https://github.com/FiloSottile/mkcert). Details: [docs/deployment.md](docs/deployment.md).
@@ -88,7 +110,7 @@ After that: an `epoll` event loop to compare with the thread pool, `sendfile()`,
 
 ## Credits
 
-The demo site in `www/` and the benchmark scripts in `bench/` were made with Claude (Anthropic), which also helped write these docs. The server code and the benchmark method are mine.
+On this branch, the site's frontend in `www/` and the benchmark scripts in `bench/` were made with Claude (Anthropic), which also helped write these docs. The server code, the like counter and the benchmark method are mine.
 
 ## References
 
