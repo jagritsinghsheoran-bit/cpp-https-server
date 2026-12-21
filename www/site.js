@@ -312,6 +312,56 @@
     });
   }
 
+  /* ---------- the menu on small screens ----------
+     A phone has room in the top bar for Contact and the theme switch only, so
+     the other links move into a panel that drops down under the bar. They are
+     the same elements, moved rather than copied, so the underline that follows
+     the section you're reading still works; on a wider screen they move back. */
+  var navRight = document.querySelector(".topnav .right"), siteHead = document.querySelector(".site-head");
+  var tucked = navRight ? Array.prototype.filter.call(navRight.querySelectorAll(".navlink"), function (a) { return !a.classList.contains("keep"); }) : [];
+  if (tucked.length && siteHead && window.matchMedia) {
+    var small = window.matchMedia("(max-width: 34rem)");
+    var keepLink = navRight.querySelector(".navlink.keep");
+    var menuBtn = document.createElement("button");
+    menuBtn.type = "button";
+    menuBtn.className = "key menu-key";
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.setAttribute("aria-controls", "site-menu");
+    menuBtn.setAttribute("aria-label", "Menu");
+    menuBtn.innerHTML = '<span class="button_top"><svg viewBox="0 0 9 7" aria-hidden="true">' +
+      '<path class="m-bars" d="M0 0h9v1H0zM0 3h9v1H0zM0 6h9v1H0z"/>' +
+      '<path class="m-close" d="M1 0h1v1H1zM7 0h1v1H7zM2 1h1v1H2zM6 1h1v1H6zM3 2h1v1H3zM5 2h1v1H5zM4 3h1v1H4zM3 4h1v1H3zM5 4h1v1H5zM2 5h1v1H2zM6 5h1v1H6zM1 6h1v1H1zM7 6h1v1H7z"/></svg></span>';
+    navRight.appendChild(menuBtn);
+    var panel = document.createElement("nav");
+    panel.id = "site-menu";
+    panel.className = "site-menu";
+    panel.setAttribute("aria-label", "Menu");
+    var list = document.createElement("div");
+    list.className = "wrap site-menu-links";
+    panel.appendChild(list);
+    siteHead.appendChild(panel);
+    var menuOpen = false;
+    var setMenu = function (open, refocus) {
+      menuOpen = open;
+      menuBtn.setAttribute("aria-expanded", String(open));
+      siteHead.classList.toggle("menu-open", open);
+      if (!open && refocus) menuBtn.focus();
+    };
+    var placeLinks = function () {
+      if (small.matches) tucked.forEach(function (a) { list.appendChild(a); });
+      else {
+        tucked.forEach(function (a) { navRight.insertBefore(a, keepLink); });
+        setMenu(false);
+      }
+    };
+    placeLinks();
+    if (small.addEventListener) small.addEventListener("change", placeLinks); else small.addListener(placeLinks);
+    menuBtn.addEventListener("click", function () { setMenu(!menuOpen); });
+    list.addEventListener("click", function (e) { if (e.target.closest("a")) setMenu(false); });
+    document.addEventListener("click", function (e) { if (menuOpen && !siteHead.contains(e.target)) setMenu(false); });
+    document.addEventListener("keydown", function (e) { if (menuOpen && e.key === "Escape") setMenu(false, true); });
+  }
+
   /* ---------- scrolling: the top bar's hairline and the back-to-top button ----------
      Neither listens to scroll events. Two invisible markers sit at the top of the
      page, and the browser reports when they leave the screen; reading the scroll
@@ -361,7 +411,7 @@
     /* the top bar underlines the section you're reading: whichever one crosses
        a line 40% of the way down the screen */
     var spy = new Map();
-    document.querySelectorAll('.topnav a[href^="#"]').forEach(function (a) {
+    document.querySelectorAll('.topnav a[href^="#"], .site-menu a[href^="#"]').forEach(function (a) {
       var target = document.querySelector(a.getAttribute("href"));
       if (!target) return;
       if (target.classList.contains("project")) {
@@ -1762,13 +1812,15 @@
   }
 
   /* ---------- last updated ----------
-     The latest commit of this site's repository, from GitHub's public API.
+     The latest commit on the branch this site is served from (the "site"
+     branch of the server's repository, where www/ holds these files),
+     from GitHub's public API.
      The visitor's browser asks GitHub directly (my server isn't involved),
      and the answer is kept for 10 minutes so repeat visits don't ask again.
      If GitHub can't be reached the line simply stays hidden. */
   var rev = document.getElementById("rev");
   if (rev && window.fetch) {
-    var REPO = "jagritsinghsheoran-bit/jagritsheoran.dev", KEY = "rev-v1", FRESH = 10 * 60 * 1000;
+    var REPO = "jagritsinghsheoran-bit/cpp-https-server", BRANCH = "site", KEY = "rev-v2", FRESH = 10 * 60 * 1000;
     var showRev = function (d) {
       var when = new Date(d.date);
       rev.href = d.url;
@@ -1787,7 +1839,7 @@
     if (cached && Date.now() - cached.at < FRESH) {
       showRev(cached);
     } else {
-      fetch("https://api.github.com/repos/" + REPO + "/commits?per_page=1", { headers: { Accept: "application/vnd.github+json" } })
+      fetch("https://api.github.com/repos/" + REPO + "/commits?sha=" + BRANCH + "&per_page=1", { headers: { Accept: "application/vnd.github+json" } })
         .then(function (res) {
           if (!res.ok) throw new Error(res.status);
           /* with one commit per page, the number of the last page is the number of commits */

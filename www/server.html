@@ -126,7 +126,7 @@
       <li class="p-wait reveal">
         <h3>Reading the request</h3>
         <p class="who">The worker, in the net library</p>
-        <p>TCP delivers a stream of bytes, not messages, so a request can arrive in pieces. The server keeps reading until it sees the blank line that ends the headers. It gives up after 8 KiB (<code>431</code>) or 5 seconds of silence. Your browser sent something like this:</p>
+        <p>TCP delivers a stream of bytes, not messages, so a request can arrive in pieces. The server keeps reading until it sees the blank line that ends the headers. It gives up after 8 KiB (<code>431</code>) or 5 seconds of silence. If the headers include a <code>Content-Length</code>, the body after them is read too, up to 16 KiB (<code>413</code> if larger; chunked bodies get <code>501</code>). Your browser sent something like this:</p>
 <pre><code><span class="k">GET <span data-r="path">/server.html</span> HTTP/1.1</span>
 Host: <span data-r="host">jagritsheoran.dev</span>
 User-Agent: <span data-r="ua">Mozilla/5.0 (...)</span>
@@ -136,7 +136,8 @@ Accept: text/html,...
       <li class="p-wait reveal">
         <h3>Parsing it</h3>
         <p class="who">The worker, in the http library</p>
-        <p>The first line has to be exactly a method, a target and a version, separated by single spaces. Only <code>GET</code> and <code>HEAD</code> are served; the other standard methods get <code>501</code>. An HTTP/1.1 request needs exactly one <code>Host</code> header. Anything malformed gets <code>400</code>. The parser works on views into the buffer, so nothing is copied until it is known to be valid.</p>
+        <p>The first line has to be exactly a method, a target and a version, separated by single spaces. An HTTP/1.1 request needs exactly one <code>Host</code> header. Anything malformed gets <code>400</code>. The parser works on views into the buffer, so nothing is copied until it is known to be valid.</p>
+        <p>One path isn’t a file: <code>/api/likes</code>, the like counter at the bottom of <a href="/#likes">the home page</a>. A <code>GET</code> there returns the count as JSON, and a <code>POST</code> adds one, saves it to disk and returns the new count. Every other path is a file, served to <code>GET</code> and <code>HEAD</code> only. The other standard methods get <code>405</code> with an <code>Allow</code> header saying what is allowed, and a method the server doesn’t recognise gets <code>501</code>.</p>
       </li>
       <li class="p-wait reveal">
         <h3>Finding the file</h3>
