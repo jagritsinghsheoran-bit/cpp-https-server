@@ -10,8 +10,16 @@ The networking and HTTP layers are written by hand on top of the POSIX socket AP
 
 The server parses HTTP/1.1 requests, decodes the target, and serves files from a document root (`www/` by default, or any folder given with `--root`) with the right `Content-Type`. Requests that try to leave the folder get `403`, missing and hidden files get `404`, and a client that sends nothing is dropped after 5 seconds.
 
+## Branches
+
+- `main` is the generic static HTTPS server. Anyone can clone it and use it.
+- `site` is my own deployment of it, for jagritsheoran.dev. It adds a small like counter API (`/api/likes`) and will hold my site's frontend.
+
+Server features are developed on `main` and merged into `site`. Site-only code never goes back into `main`.
+
 ## Contents
 
+- [Branches](#branches)
 - [Quick start](#quick-start)
 - [Features](#features)
 - [Performance](#performance)
@@ -79,6 +87,8 @@ The server:
 - gives each client a 5-second receive timeout (`SO_RCVTIMEO`), so an idle connection can't hold the server forever
 - reads each request with `read_request()`, which keeps reading decrypted data until the end of the headers (`\r\n\r\n`), however the request is split across TLS records and TCP segments
 - rejects request headers larger than 8 KiB with `431 Request Header Fields Too Large`, so a client can't make the server buffer without limit
+- reads the request body when there is a `Content-Length` header, up to 16 KiB; `Transfer-Encoding` (chunked bodies) gets `501 Not Implemented`, more than one `Content-Length` or one that isn't a number gets `400`, and a body over 16 KiB gets `413 Content Too Large`; each of these closes the connection
+- answers the standard methods other than `GET` and `HEAD` (`POST`, `PUT`, `DELETE` and so on) with `405 Method Not Allowed` and `Allow: GET, HEAD`, then closes the connection; a method it doesn't recognise still gets `501`
 - parses the request with the `http` library and answers invalid requests with the matching status code
 - percent-decodes the request target and removes the query string (`/my%20page.html?v=2` → `/my page.html`)
 - maps the decoded path to a file inside `www/` with `resolve_path()`, which blocks path traversal (`..`, symlinks leading out of the folder) and hidden files such as `.git/`
@@ -244,6 +254,7 @@ Read errors are a `TlsIoError`: `Closed` (the client closed the connection), `Ti
 | `call_getaddrinfo()` | Resolves the bind address |
 | `make_listener()` | Tries each candidate address (socket, `SO_REUSEADDR`, bind, listen) and returns the listening socket |
 | `read_request(conn)` | Reads through a `TlsConnection` until the end of the headers, with the 8 KiB limit |
+| `read_body(conn, body, length)` | Keeps reading until the body has `length` bytes; `body` starts with the bytes that came in with the headers |
 | `set_receive_timeout()` | Sets `SO_RCVTIMEO`, so a read that waits too long fails with `EAGAIN` |
 | `get_in_addr()` | Finds the IPv4 or IPv6 address inside a `sockaddr`, for logging |
 
@@ -261,6 +272,7 @@ Read errors are a `TlsIoError`: `Closed` (the client closed the connection), `Ti
 | `status_for(error)` | Maps a parse error to its status code and reason phrase |
 | `build_response(response, include_body, keep_alive)` | Turns a `Response` (status, headers, body) into the bytes to send; `include_body = false` for `HEAD`; `keep_alive` picks the `Connection` header |
 | `wants_keep_alive(request)` | Whether the client wants the connection kept open, from its version and `Connection` header |
+| `body_length(request)` | Checks `Transfer-Encoding` and `Content-Length` and returns the body length (0 without `Content-Length`), or the status to answer with |
 | `error_response(code, reason)` | A small HTML error page with `Content-Type` and `Cache-Control: no-store` |
 
 Parsing works on `std::string_view`, so nothing is copied until a part is known to be valid.
@@ -281,12 +293,12 @@ The server implements a deliberate subset of HTTP/1.1 ([RFC 9110](https://www.rf
 
 | Feature | Supported |
 |---|---|
-| Methods | `GET`, `HEAD` (the two that RFC 9110 requires). The other standard methods are recognised and answered with `501` |
+| Methods | `GET`, `HEAD` (the two that RFC 9110 requires). The other standard methods are recognised and answered with `405` and `Allow: GET, HEAD`. Unknown methods get `501` |
 | Versions | `HTTP/1.1` and `HTTP/1.0`; `HTTP/1.2` to `HTTP/1.9` are treated as `HTTP/1.1` |
 | Request target | Origin form only (must start with `/`); percent-decoded once; the query string is ignored |
 | Headers | Parsed and validated; names are case-insensitive |
 | `Host` | Exactly one required in HTTP/1.1 requests; optional in HTTP/1.0 |
-| Request bodies | Not read (`GET` and `HEAD` have none) |
+| Request bodies | Read when `Content-Length` is given, up to 16 KiB. Chunked bodies (`Transfer-Encoding`) are not supported and get `501` |
 | Connections | Keep-alive: HTTP/1.1 by default, HTTP/1.0 with `Connection: keep-alive`; `Connection: close` ends it. Pipelining is not supported: the server answers the first request and closes |
 | Header size | Up to 8 KiB |
 | Transport | HTTPS only (TLS 1.2 or newer); plain HTTP is refused |
@@ -333,12 +345,14 @@ Every filesystem call uses the `std::error_code` overload, so a problem such as 
 | Status | When |
 |---|---|
 | `200 OK` | `GET` or `HEAD` for a file inside `www/` |
-| `400 Bad Request` | Malformed request line, target or version; bad percent-encoding; malformed header; missing or duplicate `Host` |
+| `400 Bad Request` | Malformed request line, target or version; bad percent-encoding; malformed header; missing or duplicate `Host`; more than one `Content-Length`, or one that isn't a number |
 | `403 Forbidden` | Path traversal (`..`, or a symlink leading outside `www/`); a directory without `index.html` |
 | `404 Not Found` | No such file; hidden files and folders (names starting with `.`) |
+| `405 Method Not Allowed` | A standard method other than `GET` and `HEAD`; the response has `Allow: GET, HEAD` |
+| `413 Content Too Large` | A `Content-Length` over 16 KiB |
 | `431 Request Header Fields Too Large` | Headers larger than 8 KiB |
 | `500 Internal Server Error` | A file was found but could not be read |
-| `501 Not Implemented` | Any method other than `GET` and `HEAD`, including unknown ones |
+| `501 Not Implemented` | A method the server doesn't recognise, such as `get` in lowercase; a `Transfer-Encoding` header |
 | `505 HTTP Version Not Supported` | `HTTP/2.0` or `HTTP/3.0` |
 
 `HEAD` requests get the same status line and headers as `GET`, including the same `Content-Length`, but no body.
@@ -356,12 +370,14 @@ Functions that can fail return `std::expected` instead of `-1`:
 | `TlsConnection::read()` | bytes read | `TlsIoError`: `Closed`, `Timeout` (`EAGAIN`/`EWOULDBLOCK` from the receive timeout) or `Failed` |
 | `TlsConnection::write_all()` | nothing (all bytes written) | `TlsIoError::Failed` |
 | `read_request()` | the request headers as a `std::string` | `ReadError`: `Closed`, `TooLarge`, `Timeout` or `RecvFailed`, mapped from `TlsIoError` |
+| `read_body()` | the whole body as a `std::string` | `ReadError`: `Closed`, `Timeout` or `RecvFailed`, mapped from `TlsIoError` |
+| `body_length()` | the body length | `Status`: `400`, `413` or `501` |
 | `set_receive_timeout()` | nothing | `errno` |
 | `parse_request()` and its helpers | `Request` (method, target, decoded path, version, headers) | `RequestParseError`, turned into a status by `status_for()` |
 | `resolve_path()` | the file's canonical path | `FileError`: `Forbidden` (403) or `NotFound` (404) |
 | `read_file()` | the file's contents | `FileError::ReadFailed` (500) |
 
-Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; a failed handshake closes the connection; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors get their status code, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
+Each function captures `errno` immediately after the failing call. The caller decides what an error means: setup errors end the program; a failed handshake closes the connection; on a client connection, `Closed` and `Timeout` end it silently, `TooLarge` gets a `431` response, parse errors and `body_length()` errors get their status code, a failed `read_body()` ends the connection without a response, file errors get `403`, `404` or `500`, and `RecvFailed` is logged.
 
 ## Current limitations
 
@@ -376,7 +392,7 @@ Each function captures `errno` immediately after the failing call. The caller de
 - Pipelined requests (a second request sent before the first answer arrives) are not supported: the server answers the first one and closes the connection.
 - The server listens on IPv4 only: the first candidate address (`0.0.0.0`) succeeds and the loop stops. Clients that try `::1` first, such as `telnet localhost`, see one "Connection refused" before falling back to `127.0.0.1`.
 - Header names are checked for whitespace but not against the full set of characters RFC 9110 allows in a field name.
-- A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` response.
+- A rejected oversized request is closed while some of its data is still unread, so the client may see "connection reset" instead of the `431` or `413` response.
 
 ## Requirements
 
