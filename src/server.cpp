@@ -26,20 +26,38 @@ bool send_response(TlsConnection& conn,const Response& r,bool include_body,bool 
     return conn.write_all(response.data(),response.size()).has_value();
 
 }
-
-Response file_error_response(FileError e)
+Response not_found_response(const std::filesystem::path& root)
+{
+    auto file_404=read_file(root/"404.html");
+    if(!file_404)
+    {
+        return error_response(404,"Not Found");
+    }
+    else
+    {
+        Response r;
+        r.status_code=404;
+        r.reason="Not Found";
+        r.headers.push_back({"Content-Type","text/html; charset=utf-8"});
+        r.body=std::move(*file_404);
+        return r;
+    }
+}
+Response file_error_response(FileError e,const std::filesystem::path& root)
 {
     switch(e)
     {
         case FileError::Forbidden:
             return error_response(403,"Forbidden");
         case FileError::NotFound:
-            return error_response(404,"Not Found");
+            return not_found_response(root);
         case FileError::ReadFailed:
             return error_response(500,"Internal Server Error");
     }
     return error_response(500, "Internal Server Error");
 }
+
+
 void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::filesystem::path& root,const ThreadPool& pool)
 {
     bool timeout_shortened=false;
@@ -112,14 +130,14 @@ void serve_requests(TlsConnection& conn,const FileDescriptor& new_fd,const std::
         auto resolved_path=resolve_path(root,req->path);
         if(!resolved_path)
         {
-            response=file_error_response(resolved_path.error());
+            response=file_error_response(resolved_path.error(),root);
         }
         else
         {
             auto file_body=read_file(*resolved_path);
             if(!file_body)
             {
-                response=file_error_response(file_body.error());
+                response=file_error_response(file_body.error(),root);
             }
             else
             {
