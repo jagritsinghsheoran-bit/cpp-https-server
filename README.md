@@ -4,6 +4,29 @@ A from-scratch HTTPS server in modern C++ on Linux, exploring TCP sockets, HTTP/
 
 The networking and HTTP layers are written by hand on top of the POSIX socket API. Cryptography comes from an established library (OpenSSL), not a custom implementation.
 
+## This branch
+
+This is the `site` branch: my own deployment of the server, for jagritsheoran.dev (see [Branches](#branches)). It adds a like counter API at `/api/likes`.
+
+- `GET /api/likes` returns `{"likes":N}`. `HEAD` gets the same headers without the body.
+- `POST /api/likes` adds one like and returns the new count, also as `{"likes":N}`.
+- Any other method gets `405 Method Not Allowed` with `Allow: GET, HEAD, POST`.
+
+Answers are `application/json` with `Cache-Control: no-store`. If a like can't be saved, the request gets `500` and the count doesn't change.
+
+The count is stored in `data/likes.txt`. Each like is saved atomically: the new count is written to `likes.txt.tmp`, then renamed over `likes.txt`. So the file always holds a whole count, never a half-written one. At startup a missing file means a count of 0, and a file that doesn't hold a number stops the server with `Corrupt counter file`.
+
+`--data` sets the folder for `likes.txt`. The default is `data/`, relative to the current directory. The folder is created at startup if it doesn't exist; if it can't be created, the server exits. `data/` is in `.gitignore`. Keep it outside `--root`: the server doesn't check this, and a folder inside the document root would be served like any other file.
+
+Try it with `curl` while the server runs:
+
+```sh
+curl https://localhost:8080/api/likes            # {"likes":0}
+curl -X POST https://localhost:8080/api/likes    # {"likes":1}
+curl -X POST https://localhost:8080/api/likes    # {"likes":2}
+curl -i -X DELETE https://localhost:8080/api/likes   # 405, Allow: GET, HEAD, POST
+```
+
 ## Current status
 
 **Stage 8 complete: the server serves HTTPS only (TLS 1.2 or newer, with OpenSSL).** It is multithreaded and keeps connections alive. A thread pool serves several clients at once: with 4 worker threads on 4 cores it handles about 94,000 requests/s for small files (2.1× the single-threaded baseline) and 2.7 GB/s for large ones (4.0×) (see [Performance](#performance)). Keep-alive lets a client reuse one connection for several requests. Next is deployment.
