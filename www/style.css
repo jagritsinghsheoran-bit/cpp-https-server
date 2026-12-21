@@ -237,6 +237,41 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
 .site-menu .navlink[aria-current]::before { background: var(--accent); }
 .site-menu .navlink .dl-tag { margin-left: 0; }
 
+/* ---------- the 404 page ----------
+   A magnifying glass drifts over a file that isn't there. "Look again" asks the
+   server once more (see site.js); only transforms and opacity are animated. */
+.lost-code { margin: 3rem 0 0; color: var(--accent); font-size: 1rem; letter-spacing: 0.06em; }
+.lost-hero .page-title { margin-top: 0.6rem; }
+.lost-path { font-size: 0.62em; font-style: normal; overflow-wrap: anywhere; }
+.lost { display: grid; grid-template-columns: 11rem minmax(0, 34rem); align-items: center; gap: 1.5rem 2.25rem; max-width: 52rem; }
+.lost-foot { grid-column: 1 / -1; margin-top: 0.25rem; }
+.lost-term { align-self: center; }
+.lost-term pre { font-size: 0.82rem; }
+.lost-status { display: inline-block; color: #ff8fa3; }
+.lost-scene { position: relative; width: 11rem; height: 11rem; }
+.lost-scene svg { position: absolute; display: block; shape-rendering: crispEdges; }
+.lost-doc { left: 20px; top: 12px; width: 96px; height: 120px; }
+.lost-mag { left: 0; top: 0; width: 104px; height: 104px; animation: lost-scan 6s ease-in-out infinite; }
+.lost-q { transform-box: fill-box; transform-origin: center; }
+.px-line { fill: var(--muted); }
+.px-fold { fill: var(--muted); opacity: 0.55; }
+.px-q { fill: var(--accent); }
+.px-ring { fill: var(--ink); }
+.px-handle { fill: var(--accent); }
+.px-lens { fill: var(--px-light); opacity: 0.35; }
+.px-glint { fill: var(--px-light); }
+@keyframes lost-scan {
+  0%, 100% { transform: translate(9px, 4px); }
+  22% { transform: translate(59px, 9px); }
+  48% { transform: translate(54px, 66px); }
+  74% { transform: translate(9px, 60px); }
+}
+@media (prefers-reduced-motion: reduce) { .lost-mag { animation: none; transform: translate(34px, 36px); } }
+@media (max-width: 34rem) {
+  .lost { grid-template-columns: minmax(0, 1fr); }
+  .lost-scene { margin: 0 auto -0.5rem; }
+}
+
 /* ---------- the hero (follows the theme, so switching shows at once) ---------- */
 
 .hero {
