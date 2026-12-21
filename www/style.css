@@ -674,7 +674,16 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   transition: opacity 0.4s ease;
 }
 .term-replay.on { opacity: 1; }
-.term pre { white-space: pre; overflow-x: auto; font-size: 0.78rem; }
+/* scrolls sideways on narrow screens, never up and down: lines waiting to appear
+   sit a few pixels low, which would otherwise give the box a vertical scrollbar */
+.term pre {
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
+  font-size: 0.78rem;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+}
 .term .t-l { display: block; min-height: 1.7em; }
 .js .term.playing .t-l { opacity: 0; transform: translateY(4px); }
 .js .term .t-l { transition: opacity 0.35s ease, transform 0.45s var(--soft); }
@@ -974,6 +983,19 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
   25% { opacity: 1; }
   100% { transform: translate(-50%, -26px); opacity: 0; }
 }
+
+/* the tricks (see site.js): pixels drawn on their own while the real heart hides */
+.heart-art.split .heart-fill, .heart-art.split .heart-line, .heart-art.split-fill > .heart-fill { visibility: hidden; }
+.mini-heart {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  width: 15px;
+  height: 12px;
+  margin: -6px 0 0 -7.5px;
+  pointer-events: none;
+}
+.mini-heart svg { display: block; width: 100%; height: 100%; fill: currentColor; shape-rendering: crispEdges; }
 
 /* the count rolls: the old number slides up and out as the new one comes in */
 .like-count { display: flex; align-items: baseline; justify-content: center; gap: 0.5rem; margin: 0; max-width: none; }

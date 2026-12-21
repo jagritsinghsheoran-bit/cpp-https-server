@@ -1464,7 +1464,7 @@
       if (document.visibilityState === "visible" && !likes.hidden && stale()) load().catch(function () {});
     });
 
-    var burst = function () {
+    var burst = function (noPlus) {
       if (reduce) return;
       var colours = ["#ff3b5c", "#ff8fa3", "#ffd0da", "#5aa6d6"];
       for (var i = 0; i < 14; i++) {
@@ -1479,6 +1479,7 @@
         sp.addEventListener("animationend", function () { this.remove(); });
         heartBtn.appendChild(sp);
       }
+      if (noPlus) return;
       var plus = document.createElement("span");
       plus.className = "plus-one";
       plus.setAttribute("aria-hidden", "true");
@@ -1491,22 +1492,198 @@
       move([{ transform: "scale(1)" }, { transform: "scale(0.8)", offset: 0.15 }, { transform: "scale(1.24)", offset: 0.45 },
         { transform: "scale(0.95)", offset: 0.72 }, { transform: "scale(1)" }], 650);
     };
-    var wiggle = function () {
-      move([{ transform: "rotate(0)" }, { transform: "rotate(-9deg) scale(1.05)", offset: 0.25 }, { transform: "rotate(7deg) scale(1.05)", offset: 0.55 },
-        { transform: "rotate(-3deg)", offset: 0.8 }, { transform: "rotate(0)" }], 520);
-    };
     var shake = function () {
       move([{ transform: "translateX(0)" }, { transform: "translateX(-6px)", offset: 0.2 }, { transform: "translateX(5px)", offset: 0.45 },
         { transform: "translateX(-3px)", offset: 0.7 }, { transform: "translateX(0)" }], 420);
     };
 
+
+    /* ---------- tricks ----------
+       Your like is counted once. Every press after that plays the next of seven
+       little animations; none of them sends anything to the server. They work
+       on the heart's own pixels, read from the SVG, so they always match it. */
+    var SVGNS = "http://www.w3.org/2000/svg";
+    var make = function (name, attrs, parent) {
+      var n = document.createElementNS(SVGNS, name);
+      for (var k in attrs) n.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(n);
+      return n;
+    };
+    var dot = function (x, y, parent, cls, colour) {
+      var r = make("rect", { x: x, y: y, width: 1, height: 1 }, parent);
+      if (cls) r.setAttribute("class", cls);
+      if (colour) r.setAttribute("fill", colour);
+      return r;
+    };
+    var pixels = [];
+    heartArt.querySelectorAll("rect").forEach(function (r) {
+      var x0 = +r.getAttribute("x"), y = +r.getAttribute("y"), w = +r.getAttribute("width");
+      for (var i = 0; i < w; i++) pixels.push({ x: x0 + i, y: y, cls: r.getAttribute("class") });
+    });
+    var fx = make("g", { "class": "heart-fx" }, heartArt);
+    var fxPlay = function (target, frames, opts) {
+      return target.animate(frames, opts).finished.catch(function () {});
+    };
+    var fxWait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+    var origin = function (node, x, y) { node.style.transformOrigin = x + "px " + y + "px"; };
+    /* draw the heart as loose pixels (for tricks that take it apart) and hide the real one */
+    var loose = function (parent, keep) {
+      heartArt.classList.add("split");
+      return pixels.filter(keep || function () { return true; }).map(function (p) {
+        var r = dot(p.x, p.y, parent, p.cls);
+        r.p = p;
+        return r;
+      });
+    };
+
+    var TRICKS = [
+      /* a heartbeat: two beats while a monitor line runs across */
+      function beat() {
+        var line = make("g", {}, fx);
+        var pts = [[-3, 6], [-2, 6], [-1, 6], [0, 6], [1, 6], [2, 6], [3, 5], [4, 4], [4, 3], [5, 2], [5, 3], [5, 4], [6, 5],
+          [6, 6], [6, 7], [7, 8], [7, 7], [8, 6], [9, 6], [10, 6], [11, 6], [12, 6], [13, 6], [14, 6], [15, 6]];
+        pts.forEach(function (q, i) {
+          var r = dot(q[0], q[1], line, null, "#ffffff");
+          r.style.opacity = 0;
+          r.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
+            { duration: 820, delay: i * 24, fill: "both" });
+        });
+        return Promise.all([
+          fxPlay(heartArt, [{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: 0.1 }, { transform: "scale(1)", offset: 0.22 },
+            { transform: "scale(1.26)", offset: 0.34 }, { transform: "scale(1)", offset: 0.55 }, { transform: "scale(1)" }],
+            { duration: 1300, easing: "ease-out" }),
+          fxWait(pts.length * 24 + 820)
+        ]);
+      },
+      /* Cupid's arrow: flies in from the top left and sticks */
+      function arrow() {
+        var g = make("g", {}, fx);
+        for (var i = 1; i < 18; i++) dot(i, i, g, null, "#e9dcc5");                       /* the shaft */
+        [[18, 18], [15, 18], [16, 18], [17, 18], [18, 15], [18, 16], [18, 17]].forEach(function (q) { dot(q[0], q[1], g, null, "#9cc6e8"); }); /* a chevron tip */
+        for (var f = 1; f < 4; f++) { dot(f + 1, f - 1, g, null, "#ff8fa3"); dot(f - 1, f + 1, g, null, "#ff8fa3"); } /* feathers */
+        return fxPlay(g, [{ transform: "translate(-16px, -16px)", opacity: 0 }, { transform: "translate(-12px, -12px)", opacity: 1, offset: 0.3 },
+          { transform: "translate(-4px, -4px)", opacity: 1 }], { duration: 230, easing: "cubic-bezier(0.5, 0, 0.9, 0.4)", fill: "forwards" })
+          .then(function () {
+            burst(true);
+            fxPlay(heartArt, [{ transform: "none" }, { transform: "translate(4px, 3px) scale(0.92)", offset: 0.25 }, { transform: "translate(-1px, -1px) scale(1.04)", offset: 0.6 }, { transform: "none" }],
+              { duration: 420, easing: "ease-out" });
+            return fxWait(800);
+          })
+          .then(function () {
+            return fxPlay(g, [{ transform: "translate(-4px, -4px)", opacity: 1 }, { transform: "translate(-2px, -2px)", opacity: 0 }],
+              { duration: 320, easing: "ease-in", fill: "forwards" });
+          });
+      },
+      /* a shower of little hearts floating up */
+      function shower() {
+        var mini = '<svg viewBox="0 0 5 4" aria-hidden="true"><path d="M1 0h1v1h1V0h1v1h1v1H4v1H3v1H2V3H1V2H0V1h1z"/></svg>';
+        var colours = ["#ff3b5c", "#ff8fa3", "#ffd0da", "#ff3b5c", "#ff8fa3", "#ff3b5c", "#ffd0da"];
+        var all = colours.map(function (c, i) {
+          var m = document.createElement("span");
+          m.className = "mini-heart";
+          m.style.color = c;
+          m.innerHTML = mini;
+          heartBtn.appendChild(m);
+          var x0 = (i - 3) * 9 + (Math.random() - 0.5) * 6, sway = (Math.random() - 0.5) * 30, up = 58 + Math.random() * 26;
+          var size = 0.7 + Math.random() * 0.6;
+          return fxPlay(m, [
+            { transform: "translate(" + x0 + "px, 0) scale(0.3) rotate(0deg)", opacity: 0 },
+            { transform: "translate(" + (x0 + sway * 0.4) + "px, " + (-up * 0.35) + "px) scale(" + size + ") rotate(" + sway * 0.3 + "deg)", opacity: 1, offset: 0.3 },
+            { transform: "translate(" + (x0 - sway * 0.3) + "px, " + (-up * 0.7) + "px) scale(" + size + ") rotate(" + -sway * 0.3 + "deg)", opacity: 1, offset: 0.7 },
+            { transform: "translate(" + (x0 + sway) + "px, " + -up + "px) scale(" + size * 0.8 + ")", opacity: 0 }
+          ], { duration: 1250 + Math.random() * 300, delay: i * 70, easing: "ease-out", fill: "both" }).then(function () { m.remove(); });
+        });
+        fxPlay(heartArt, [{ transform: "scale(1)" }, { transform: "scale(1.14, 0.86)", offset: 0.2 }, { transform: "scale(0.9, 1.14) translateY(-4px)", offset: 0.45 },
+          { transform: "scale(1.04, 0.97)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 650, easing: "ease-out" });
+        return Promise.all(all);
+      },
+      /* breaks along a crack, then snaps back together */
+      function mend() {
+        var crack = [6, 6, 7, 6, 5, 6, 7, 6, 6, 6, 6, 7];
+        var left = make("g", {}, fx), right = make("g", {}, fx);
+        loose(left, function (p) { return p.x < crack[p.y]; });
+        loose(right, function (p) { return p.x >= crack[p.y]; });
+        origin(left, 6, 12); origin(right, 7, 12);
+        var apart = function (dir) {
+          var away = "translate(" + 1.6 * dir + "px, 0.4px) rotate(" + 17 * dir + "deg)";
+          return [{ transform: "none", easing: "ease-out" }, { transform: "translate(" + 0.3 * dir + "px, 0) rotate(" + 3 * dir + "deg)", offset: 0.08, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+            { transform: away, offset: 0.32, easing: "linear" }, { transform: away, offset: 0.62, easing: "cubic-bezier(0.6, 0, 0.9, 0.3)" }, { transform: "none" }];
+        };
+        return Promise.all([fxPlay(left, apart(-1), { duration: 1150 }), fxPlay(right, apart(1), { duration: 1150 })])
+          .then(function () {
+            heartArt.classList.remove("split");
+            fx.replaceChildren();
+            burst(true);
+            return fxPlay(heartArt, [{ transform: "scale(1)" }, { transform: "scale(1.18)", offset: 0.35 }, { transform: "scale(0.97)", offset: 0.7 }, { transform: "scale(1)" }],
+              { duration: 480, easing: "ease-out" });
+          });
+      },
+      /* every pixel flies out, then they all find their way back */
+      function scatter() {
+        var all = loose(make("g", {}, fx));
+        return Promise.all(all.map(function (r) {
+          var p = r.p, dx = (p.x - 6) * 1.2 + (Math.random() - 0.5) * 4, dy = (p.y - 5.5) * 1.1 + (Math.random() - 0.5) * 4 - 1;
+          var spin = (Math.random() - 0.5) * 360;
+          origin(r, p.x + 0.5, p.y + 0.5);
+          var out = "translate(" + dx.toFixed(2) + "px, " + dy.toFixed(2) + "px) rotate(" + spin.toFixed(0) + "deg) scale(0.8)";
+          return fxPlay(r, [{ transform: "none", easing: "cubic-bezier(0.16, 1, 0.3, 1)" }, { transform: out, offset: 0.4, easing: "linear" },
+            { transform: out, offset: 0.5, easing: "cubic-bezier(0.65, 0, 0.25, 1)" }, { transform: "none" }],
+            { duration: 1400, delay: Math.random() * 90 });
+        })).then(function () { burst(true); });
+      },
+      /* drains to an empty outline, then fills back up with a little wave on top */
+      function refill() {
+        var id = "lvl" + Date.now();
+        var clip = make("clipPath", { id: id }, make("defs", {}, fx));
+        /* a clip path may only hold shapes, not groups, so the level and every
+           pixel of its wavy surface are moved one by one, all in step */
+        var level = [make("rect", { x: -1, y: 0, width: 15, height: 13 }, clip)], wave = [];
+        for (var x = -1; x < 15; x += 2) wave.push(dot(x, -1, clip));
+        var fill = heartArt.querySelector(".heart-fill").cloneNode(true);
+        fill.setAttribute("clip-path", "url(#" + id + ")");
+        fx.appendChild(fill);
+        heartArt.classList.add("split-fill");
+        var levelFrames = function (dx) {
+          var at = function (y) { return "translate(" + dx + "px, " + y + "px)"; };
+          return [{ transform: at(0), easing: "cubic-bezier(0.55, 0, 0.8, 0.4)" }, { transform: at(13), offset: 0.34, easing: "linear" },
+            { transform: at(13), offset: 0.44, easing: "cubic-bezier(0.25, 0.6, 0.35, 1)" }, { transform: at(0) }];
+        };
+        var levelTiming = { duration: 2000 };
+        /* the surface ripples: its pixels step sideways and back while the level moves */
+        var moves = level.map(function (r) { return fxPlay(r, levelFrames(0), levelTiming); });
+        wave.forEach(function (r, i) {
+          moves.push(fxPlay(r, levelFrames(0), levelTiming));
+          r.animate([{ translate: "0 0" }, { translate: "1px 0" }], { duration: 240, iterations: 8, easing: "steps(1, end)", direction: "alternate", delay: (i % 2) * 120 });
+        });
+        return Promise.all(moves)
+          .then(function () {
+            heartArt.classList.remove("split-fill");
+            burst(true);
+            return fxPlay(heartArt, [{ transform: "scale(1)" }, { transform: "scale(1.15)", offset: 0.4 }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
+          });
+      },
+      /* a full spin */
+      function flip() {
+        return fxPlay(heartArt, [{ transform: "perspective(400px) rotateY(0deg) scale(1)" }, { transform: "perspective(400px) rotateY(180deg) scale(1.18)", offset: 0.5 },
+          { transform: "perspective(400px) rotateY(360deg) scale(1)" }], { duration: 950, easing: "cubic-bezier(0.45, 0, 0.2, 1)" })
+          .then(function () { burst(true); });
+      }
+    ];
+    var tricking = false, nextTrick = 0, told = false;
+    var trick = function () {
+      if (!told) { told = true; say("Your like’s already counted. Keep pressing anyway.", 3200); }
+      if (reduce || tricking || !heartArt.animate) return;
+      tricking = true;
+      Promise.resolve(TRICKS[nextTrick++ % TRICKS.length]()).catch(function () {}).then(function () {
+        heartArt.classList.remove("split", "split-fill");
+        fx.replaceChildren();
+        tricking = false;
+      });
+    };
+
     heartBtn.addEventListener("click", function () {
       if (busy) return;
-      if (liked) {
-        wiggle();
-        say("You’ve already liked it. Thank you!", 2600);
-        return;
-      }
+      if (liked) { trick(); return; }
       busy = true;
       liked = true;
       var before = count;
