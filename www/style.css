@@ -864,6 +864,134 @@ code, pre { font-family: var(--mono); font-weight: 400; font-size: 0.72em; }
 .outro .go { --go: #5aa6d6; margin-top: 0.5rem; }
 
 /* the arrow button and, beside it, the address with a copy button */
+/* the top of the closing section: the invitation on the left, the like card on the right */
+.outro-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2.5rem 3rem; align-items: start; }
+
+/* ---------- likes ----------
+   A pixel heart. Each like is a POST to /api/likes on this server. Everything
+   that moves here changes only transform or opacity. */
+.likes {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  width: 17.5rem;
+  margin-top: 0.75rem;
+  padding: 1.25rem 1.5rem 1.35rem;
+  text-align: center;
+  background: #15212b;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px #243441;
+}
+.likes[hidden] { display: none; }
+.likes h3 { margin: 0; font-size: 0.9rem; font-weight: 500; color: var(--on-dark-muted); }
+.heart {
+  --pink: #ff3b5c;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 6.5rem;
+  height: 6.25rem;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* a soft pink light behind the heart on hover, faded in like the button glows */
+.heart::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 59, 92, 0.28), rgba(255, 59, 92, 0.08) 60%, transparent);
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.5s var(--soft), transform 0.6s var(--soft);
+}
+.heart-art {
+  width: 78px;
+  height: 72px;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  transition: transform 0.45s var(--soft);
+}
+.heart .hk { fill: var(--on-dark); transition: fill 0.35s ease; }
+.heart .hf { fill: var(--pink); }
+.heart .hd { fill: #c4183f; }
+.heart .hw { fill: #ffd0da; }
+.heart-fill {
+  transform-box: fill-box;
+  transform-origin: 50% 55%;
+  opacity: 0;
+  transform: scale(0.3);
+  transition: opacity 0.2s ease, transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.heart.liked .heart-fill { opacity: 1; transform: none; }
+.heart.liked .hk { fill: #6e0d22; }
+@media (hover: hover) {
+  .heart:hover::before { opacity: 1; transform: none; }
+  .heart:hover .heart-art { transform: translateY(-3px) scale(1.06); }
+  .heart:not(.liked):hover .hk { fill: #ff8fa3; }
+}
+.heart:focus-visible { outline: 2px solid #5aa6d6; outline-offset: 2px; }
+.heart:focus-visible::before { opacity: 1; transform: none; }
+.heart:active .heart-art { transform: scale(0.9); transition-duration: 0.1s; }
+
+/* the burst: pixel sparks fly out from the middle of the heart and fade */
+.spark {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: var(--s, 5px);
+  height: var(--s, 5px);
+  margin: calc(var(--s, 5px) / -2) 0 0 calc(var(--s, 5px) / -2);
+  background: var(--c, #ff3b5c);
+  pointer-events: none;
+  animation: spark 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes spark {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.6); opacity: 0; }
+}
+.plus-one {
+  position: absolute;
+  left: 82%;
+  top: 0.5rem;
+  font-family: var(--pixel);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #ff8fa3;
+  pointer-events: none;
+  animation: plus-one 0.95s var(--soft) forwards;
+}
+@keyframes plus-one {
+  0% { transform: translate(-50%, 10px); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(-50%, -26px); opacity: 0; }
+}
+
+/* the count rolls: the old number slides up and out as the new one comes in */
+.like-count { display: flex; align-items: baseline; justify-content: center; gap: 0.5rem; margin: 0; max-width: none; }
+.like-num {
+  display: inline-grid;
+  overflow: hidden;
+  font-family: var(--pixel);
+  font-size: 2.3rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--on-dark);
+  font-variant-numeric: tabular-nums;
+}
+.like-num > span { grid-area: 1 / 1; }
+.like-unit { font-family: var(--pixel); font-size: 1rem; color: var(--on-dark-muted); }
+.outro .like-note { margin: 0.2rem 0 0; font-size: 0.98rem; line-height: 1.45; min-height: 2.9em; text-wrap: balance; }
+.likes code { background: #1f313d; color: #9cc6e8; padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.8em; }
+
 .reach { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; margin-top: 0.5rem; }
 .reach .go { margin-top: 0; }
 .copy-mail {
@@ -1166,6 +1294,8 @@ html.lenis, html.lenis body { height: auto; }
   .familiar { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 52rem) {
+  .outro-top { grid-template-columns: minmax(0, 1fr); }
+  .likes { justify-self: start; }
   .project, .facts { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 34rem) {
@@ -1185,6 +1315,7 @@ html.lenis, html.lenis body { height: auto; }
   .now dl { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
   .now dd { margin-bottom: 0.75rem; }
   .copy-mail { font-size: 1rem; }
+  .likes { width: 100%; }
   .commit { grid-template-columns: auto auto minmax(0, 1fr); gap: 0.3rem 0.75rem; }
   .commit .msg { grid-column: 1 / -1; grid-row: 2; font-size: 1.05rem; }
   .commit code { justify-self: end; }

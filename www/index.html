@@ -236,6 +236,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
 <footer class="outro" id="contact">
   <div class="sky" aria-hidden="true"></div>
   <div class="wrap">
+    <div class="outro-top">
     <div class="reveal">
       <h2><span>Let’s build</span><span>something.</span></h2>
       <p>If you want to talk about any of this, or work on something together, write to me. I read everything.</p>
@@ -257,6 +258,17 @@ Connection: <span data-h="connection">keep-alive</span></pre>
           <span class="copy-msg pixel-label" aria-live="polite"></span>
         </button>
         </div>
+    </div>
+    <!-- like counter: every like is a POST to /api/likes, which my server
+         counts and keeps on disk. Shown only once the count has loaded. -->
+    <aside class="likes reveal" id="likes" style="--delay: 80ms" aria-labelledby="likes-title" hidden>
+      <h3 class="pixel-label" id="likes-title">Like this site?</h3>
+      <button class="heart" type="button" id="heart" aria-pressed="false" aria-label="Like this site">
+        <svg class="heart-art" viewBox="0 0 13 12" aria-hidden="true" focusable="false"><g class="heart-fill"><rect class="hf" x="2" y="1" width="3" height="1"/><rect class="hf" x="8" y="1" width="3" height="1"/><rect class="hf" x="1" y="2" width="1" height="1"/><rect class="hw" x="2" y="2" width="2" height="1"/><rect class="hf" x="4" y="2" width="2" height="1"/><rect class="hf" x="7" y="2" width="5" height="1"/><rect class="hf" x="1" y="3" width="1" height="1"/><rect class="hw" x="2" y="3" width="1" height="1"/><rect class="hf" x="3" y="3" width="8" height="1"/><rect class="hd" x="11" y="3" width="1" height="1"/><rect class="hf" x="1" y="4" width="10" height="1"/><rect class="hd" x="11" y="4" width="1" height="1"/><rect class="hf" x="1" y="5" width="10" height="1"/><rect class="hd" x="11" y="5" width="1" height="1"/><rect class="hf" x="2" y="6" width="8" height="1"/><rect class="hd" x="10" y="6" width="1" height="1"/><rect class="hf" x="3" y="7" width="6" height="1"/><rect class="hd" x="9" y="7" width="1" height="1"/><rect class="hf" x="4" y="8" width="4" height="1"/><rect class="hd" x="8" y="8" width="1" height="1"/><rect class="hf" x="5" y="9" width="2" height="1"/><rect class="hd" x="7" y="9" width="1" height="1"/><rect class="hd" x="6" y="10" width="1" height="1"/></g><g class="heart-line"><rect class="hk" x="2" y="0" width="3" height="1"/><rect class="hk" x="8" y="0" width="3" height="1"/><rect class="hk" x="1" y="1" width="1" height="1"/><rect class="hk" x="5" y="1" width="1" height="1"/><rect class="hk" x="7" y="1" width="1" height="1"/><rect class="hk" x="11" y="1" width="1" height="1"/><rect class="hk" x="0" y="2" width="1" height="1"/><rect class="hk" x="6" y="2" width="1" height="1"/><rect class="hk" x="12" y="2" width="1" height="1"/><rect class="hk" x="0" y="3" width="1" height="1"/><rect class="hk" x="12" y="3" width="1" height="1"/><rect class="hk" x="0" y="4" width="1" height="1"/><rect class="hk" x="12" y="4" width="1" height="1"/><rect class="hk" x="0" y="5" width="1" height="1"/><rect class="hk" x="12" y="5" width="1" height="1"/><rect class="hk" x="1" y="6" width="1" height="1"/><rect class="hk" x="11" y="6" width="1" height="1"/><rect class="hk" x="2" y="7" width="1" height="1"/><rect class="hk" x="10" y="7" width="1" height="1"/><rect class="hk" x="3" y="8" width="1" height="1"/><rect class="hk" x="9" y="8" width="1" height="1"/><rect class="hk" x="4" y="9" width="1" height="1"/><rect class="hk" x="8" y="9" width="1" height="1"/><rect class="hk" x="5" y="10" width="1" height="1"/><rect class="hk" x="7" y="10" width="1" height="1"/><rect class="hk" x="6" y="11" width="1" height="1"/></g></svg>
+      </button>
+      <p class="like-count"><span class="like-num" id="like-num" aria-live="polite"><span>…</span></span><span class="like-unit" id="like-unit">likes</span></p>
+      <p class="like-note" id="like-note">Each like is a <code>POST</code> to <code>/api/likes</code> on my server.</p>
+    </aside>
     </div>
     <ul class="contact reveal" style="--delay: 120ms" aria-label="Elsewhere">
       <li><a href="mailto:jagritsinghsheoran@gmail.com"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 5h20v14H2V5zm2 2v.6l8 5 8-5V7H4zm16 2.95-8 5-8-5V17h16V9.95z"/></svg><span class="pixel-label">Email</span></a></li>

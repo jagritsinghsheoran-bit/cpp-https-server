@@ -1395,6 +1395,146 @@
     }
   }
 
+  /* ---------- likes ----------
+     The heart in the footer. The count comes from my server (GET /api/likes)
+     and each like is a POST to the same address, which adds one and answers
+     with the new total. The count goes up the moment you press, then settles
+     on the server's number, which includes everyone else's likes too. There is
+     one like per browser, remembered here; the API has no way to take one back.
+     If the API can't be reached (the site served from somewhere else, or
+     offline), the card stays hidden. */
+  var likes = document.getElementById("likes");
+  if (likes && window.fetch) {
+    var heartBtn = document.getElementById("heart"), heartArt = heartBtn.querySelector(".heart-art");
+    var numBox = document.getElementById("like-num"), unit = document.getElementById("like-unit");
+    var note = document.getElementById("like-note"), noteHome = note.innerHTML, noteTimer = 0;
+    var LIKES_API = "/api/likes", LIKED_KEY = "liked-v1";
+    var count = null, busy = false, fetchedAt = 0;
+    var nf = new Intl.NumberFormat("en-IN");
+    var soft = "cubic-bezier(0.16, 1, 0.3, 1)";
+    var setLiked = function (on) {
+      heartBtn.classList.toggle("liked", on);
+      heartBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      heartBtn.setAttribute("aria-label", on ? "You liked this site" : "Like this site");
+    };
+    var liked = false;
+    try { liked = localStorage.getItem(LIKED_KEY) === "1"; } catch (e) {}
+    setLiked(liked);
+
+    /* the number rolls: up when it grows, down when it shrinks */
+    var showCount = function (n) {
+      if (n === count) return;
+      var grow = count === null || n > count, first = count === null;
+      count = n;
+      unit.textContent = n === 1 ? "like" : "likes";
+      var old = numBox.lastElementChild, next = document.createElement("span");
+      next.textContent = nf.format(n);
+      if (first || reduce || !old || !old.animate) { numBox.replaceChildren(next); return; }
+      numBox.appendChild(next);
+      var out = grow ? "-75%" : "75%", inn = grow ? "75%" : "-75%";
+      old.animate([{ transform: "none", opacity: 1 }, { transform: "translateY(" + out + ")", opacity: 0 }],
+        { duration: 420, easing: soft, fill: "forwards" }).finished.catch(function () {}).then(function () { old.remove(); });
+      next.animate([{ transform: "translateY(" + inn + ")", opacity: 0 }, { transform: "none", opacity: 1 }],
+        { duration: 560, easing: soft });
+    };
+    var say = function (text, ms) {
+      clearTimeout(noteTimer);
+      note.textContent = text;
+      noteTimer = setTimeout(function () { note.innerHTML = noteHome; }, ms);
+    };
+    var load = function () {
+      return fetch(LIKES_API, { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) {
+          if (typeof d.likes !== "number") throw new Error("bad answer");
+          fetchedAt = Date.now();
+          if (!busy) showCount(d.likes);
+          likes.hidden = false;
+        });
+    };
+    load().catch(function () {});
+    /* fresh numbers when you come back to the card or to the tab */
+    var stale = function () { return !busy && Date.now() - fetchedAt > 15000; };
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; }) && stale()) load().catch(function () {});
+      }).observe(likes);
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && !likes.hidden && stale()) load().catch(function () {});
+    });
+
+    var burst = function () {
+      if (reduce) return;
+      var colours = ["#ff3b5c", "#ff8fa3", "#ffd0da", "#5aa6d6"];
+      for (var i = 0; i < 14; i++) {
+        var a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35, d = 44 + Math.random() * 24;
+        var sp = document.createElement("i");
+        sp.className = "spark";
+        sp.setAttribute("aria-hidden", "true");
+        sp.style.setProperty("--dx", Math.round(Math.cos(a) * d) + "px");
+        sp.style.setProperty("--dy", Math.round(Math.sin(a) * d * 0.9) + "px");
+        sp.style.setProperty("--c", colours[i % colours.length]);
+        sp.style.setProperty("--s", (i % 3 === 0 ? 6 : 4) + "px");
+        sp.addEventListener("animationend", function () { this.remove(); });
+        heartBtn.appendChild(sp);
+      }
+      var plus = document.createElement("span");
+      plus.className = "plus-one";
+      plus.setAttribute("aria-hidden", "true");
+      plus.textContent = "+1";
+      plus.addEventListener("animationend", function () { plus.remove(); });
+      heartBtn.appendChild(plus);
+    };
+    var move = function (frames, ms) { if (!reduce && heartArt.animate) heartArt.animate(frames, { duration: ms, easing: "ease-out" }); };
+    var pop = function () {
+      move([{ transform: "scale(1)" }, { transform: "scale(0.8)", offset: 0.15 }, { transform: "scale(1.24)", offset: 0.45 },
+        { transform: "scale(0.95)", offset: 0.72 }, { transform: "scale(1)" }], 650);
+    };
+    var wiggle = function () {
+      move([{ transform: "rotate(0)" }, { transform: "rotate(-9deg) scale(1.05)", offset: 0.25 }, { transform: "rotate(7deg) scale(1.05)", offset: 0.55 },
+        { transform: "rotate(-3deg)", offset: 0.8 }, { transform: "rotate(0)" }], 520);
+    };
+    var shake = function () {
+      move([{ transform: "translateX(0)" }, { transform: "translateX(-6px)", offset: 0.2 }, { transform: "translateX(5px)", offset: 0.45 },
+        { transform: "translateX(-3px)", offset: 0.7 }, { transform: "translateX(0)" }], 420);
+    };
+
+    heartBtn.addEventListener("click", function () {
+      if (busy) return;
+      if (liked) {
+        wiggle();
+        say("You’ve already liked it. Thank you!", 2600);
+        return;
+      }
+      busy = true;
+      liked = true;
+      var before = count;
+      setLiked(true);
+      pop();
+      burst();
+      showCount((count || 0) + 1);
+      fetch(LIKES_API, { method: "POST", cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) {
+          if (typeof d.likes !== "number") throw new Error("bad answer");
+          try { localStorage.setItem(LIKED_KEY, "1"); } catch (e) {}
+          busy = false;
+          fetchedAt = Date.now();
+          showCount(d.likes);
+          say("Saved on my server. You’re like number " + nf.format(d.likes) + ".", 4000);
+        })
+        .catch(function () {
+          busy = false;
+          liked = false;
+          setLiked(false);
+          if (before !== null) showCount(before);
+          shake();
+          say("That like didn’t save. Try again?", 3500);
+        });
+    });
+  }
+
   /* "3 days ago", "yesterday", "just now" */
   function ago(date) {
     var s = (date.getTime() - Date.now()) / 1000, f = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
