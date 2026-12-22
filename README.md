@@ -82,9 +82,9 @@ Server features go into `main` first and are merged into `site`. Site-only code 
 - [x] 6. A single-threaded baseline benchmark
 - [x] 7. A thread pool and keep-alive
 - [x] 8. HTTPS with OpenSSL
-- [ ] Deployment: a VPS, a Let's Encrypt certificate, a systemd service ([plan](docs/deployment.md#deploying-to-a-vps))
+- [x] Deployment: live at https://jagritsheoran.dev on an Azure VM, with a Let's Encrypt certificate and a systemd service ([steps](docs/deployment.md#deploying-to-a-vm))
 
-After that: an `epoll` event loop to compare with the thread pool, `sendfile()`, caching headers (`ETag`, `304`), graceful shutdown, IPv6.
+Next: an `epoll` event loop to compare with the thread pool, `sendfile()`, caching headers (`ETag`, `304`), graceful shutdown, IPv6.
 
 ## Credits
 
