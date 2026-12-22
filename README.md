@@ -16,12 +16,10 @@ This is `site`: the server as it runs jagritsheoran.dev. `www/` holds my site in
 
 Answers are JSON with `Cache-Control: no-store`. The count lives in `likes.txt` in the `--data` folder (default `data/`, created at startup, not committed). Each like writes `likes.txt.tmp` and renames it over `likes.txt`, so the file never holds half a number. Keep the folder outside `--root`, or it gets served.
 
-For jagritsheoran.dev, the plan is the [VPS setup](docs/deployment.md#deploying-to-a-vps) plus a data folder:
+This branch is live at https://jagritsheoran.dev, set up as in [docs/deployment.md](docs/deployment.md#deploying-to-a-vm). Its systemd unit adds a data folder outside the repo:
 
-```sh
-./build-release/server --port 443 --threads 32 --root www --data ~/site-data \
-  --cert /etc/letsencrypt/live/jagritsheoran.dev/fullchain.pem \
-  --key /etc/letsencrypt/live/jagritsheoran.dev/privkey.pem
+```ini
+ExecStart=/home/<user>/cpp-https-server/build-release/server --port 443 --threads 32 --root www --data /home/<user>/site-data --cert <fullchain.pem> --key <privkey.pem>
 ```
 
 The site's frontend (everything in `www/`: design, HTML, CSS, JavaScript, widgets and pixel art) was designed and built with Claude (Anthropic). The server it runs on, the like counter API and the benchmarks are mine.

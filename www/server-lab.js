@@ -766,7 +766,8 @@
       "56283dc|12-22|1779|9|Serve .pdf as application/pdf, so browsers open PDFs instead of downloading them",
       "b0eef1f|12-22|1797|9|Serve root/404.html for missing files when it exists",
       "3e6ac34|12-22|1799|9|Serve .xml as application/xml and .woff2 as font/woff2",
-      "e55f4e3|12-22|1799|9|Shorten the README and move details into docs/"
+      "e55f4e3|12-22|1799|9|Shorten the README and move details into docs/",
+      "bdd6b81|12-22|1799|9|Document the deployment"
     ];
     var STAGES = { 1: "A socket", 2: "An echo server", 3: "Owning its resources", 4: "Speaking HTTP", 5: "Serving files", 6: "The first benchmark", 7: "Thread pool and keep-alive", 8: "HTTPS", 9: "Ready for this site" };
     var STAGE_NOTE = {
