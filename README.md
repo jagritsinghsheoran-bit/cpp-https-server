@@ -22,6 +22,8 @@ This branch is live at https://jagritsheoran.dev, set up as in [docs/deployment.
 ExecStart=/home/<user>/cpp-https-server/build-release/server --port 443 --threads 32 --root www --data /home/<user>/site-data --cert <fullchain.pem> --key <privkey.pem>
 ```
 
+How I run it day to day (deploying, logs, the certificate, backups): [docs/operations.md](docs/operations.md).
+
 The site's frontend (everything in `www/`: design, HTML, CSS, JavaScript, widgets and pixel art) was designed and built with Claude (Anthropic). The server it runs on, the like counter API and the benchmarks are mine.
 
 ## Quick start
