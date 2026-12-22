@@ -61,20 +61,71 @@ Stop it with `Ctrl+C`. `Ctrl+Z` only suspends it, and the port stays taken.
 
 Each worker stays with one connection until it ends. When every worker is busy, the server drops keep-alive so waiting clients get a turn, and each of them then pays for a new TLS handshake. So more workers than cores helps: idle workers cost almost nothing, and on a 1–2 CPU machine `--threads 32` is a sensible start. With a worker for each of 100 connections, 1 KiB throughput went from 9,909 to 129,842 requests/s ([benchmarks](benchmarks.md#more-workers-than-connections)).
 
-## Deploying to a VPS
+## Deploying to a VM
 
-Not live yet. The plan:
+This is how jagritsheoran.dev runs: an Azure for Students VM with Ubuntu 24.04, size Standard_B2ats_v2 (2 vCPU, 1 GiB RAM). Any Ubuntu VM works the same way.
 
-1. A small Debian or Ubuntu VPS with a Release build.
-2. A domain pointing at it, and a Let's Encrypt certificate from `certbot certonly --standalone -d <domain>`. It uses port 80 briefly; the server doesn't use port 80.
-3. Port 443 without root: `sudo setcap 'cap_net_bind_service=+ep' ./build-release/server`, then
+On Azure for Students, a policy limits the regions you can use. Some, such as Central India, may be blocked: check the allowed list under Policy before creating the VM. Mine is in India South Central.
+
+1. Give the VM a static public IP, and open ports 22, 80 and 443 in its firewall (on Azure, the network security group). The server uses 443; certbot needs 80 to get and renew the certificate.
+
+2. Point the domain at it. At my registrar (Hostinger): an `A` record for `@` to the VM's IP, and a `CNAME` for `www` to the domain.
+
+3. Add swap, so the build fits in 1 GiB of RAM:
    ```sh
-   ./build-release/server --port 443 --threads 32 \
-     --cert /etc/letsencrypt/live/<domain>/fullchain.pem \
-     --key /etc/letsencrypt/live/<domain>/privkey.pem
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+   sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
    ```
-4. A systemd service that runs it as a normal user, starts it at boot and restarts it if it stops.
-5. Port 443 open in `ufw` and in the provider's firewall.
-6. Let's Encrypt certificates last 90 days, and certbot renews them on its own. The server loads the certificate only at startup, so restart it after a renewal.
 
-To update: `git pull`, rebuild, run the `setcap` line again (a new binary loses it), and restart the service.
+4. Build with GCC 14. Ubuntu's default `g++` is 13, which lacks `std::ranges::to`. One job at a time keeps memory low:
+   ```sh
+   sudo apt install git cmake g++-14 libssl-dev certbot acl
+   git clone https://github.com/jagritsinghsheoran-bit/cpp-https-server.git && cd cpp-https-server
+   cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
+   cmake --build build-release -j1
+   ```
+
+5. Get the certificate, then let the server's user read it, including future renewals:
+   ```sh
+   sudo certbot certonly --standalone -d <domain> -d www.<domain>
+   sudo setfacl -R -m u:<user>:rX /etc/letsencrypt/live /etc/letsencrypt/archive
+   sudo setfacl -R -d -m u:<user>:rX /etc/letsencrypt/archive
+   ```
+   certbot prints where it saved `fullchain.pem` and `privkey.pem`; the service below needs both.
+
+6. Run it as a service. `/etc/systemd/system/site.service`:
+   ```ini
+   [Unit]
+   Description=cpp-https-server
+
+   [Service]
+   User=<user>
+   WorkingDirectory=/home/<user>/cpp-https-server
+   ExecStart=/home/<user>/cpp-https-server/build-release/server --port 443 --threads 32 --root www --cert <fullchain.pem> --key <privkey.pem>
+   AmbientCapabilities=CAP_NET_BIND_SERVICE
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   ```sh
+   sudo systemctl daemon-reload && sudo systemctl enable --now site
+   ```
+   `AmbientCapabilities` lets a normal user bind port 443, so there is no `setcap` to redo after a rebuild. `Restart=always` brings it back if it stops, and `enable` starts it at boot. It uses about 2.6 MB of RAM.
+
+7. Restart it after each renewal, because the server loads the certificate only at startup. `/etc/letsencrypt/renewal-hooks/deploy/restart-site.sh`:
+   ```sh
+   #!/bin/sh
+   systemctl restart site
+   ```
+   ```sh
+   sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/restart-site.sh
+   sudo certbot renew --dry-run
+   ```
+
+To update:
+
+```sh
+git pull && cmake --build build-release -j1 && sudo systemctl restart site
+```
