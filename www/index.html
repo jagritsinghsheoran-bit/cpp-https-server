@@ -118,7 +118,7 @@
 </section>
 
 <main class="wrap">
-  <p class="intro reveal">I study computer science at Manipal Institute of Technology, Bengaluru, and spend most of my free time writing C++. Two things I’ve built so far:</p>
+  <p class="intro reveal">I study computer science at Manipal Institute of Technology, Bengaluru, and spend most of my free time writing C++. Three things I’ve built so far:</p>
 
   <article class="project" id="projects">
     <div class="reveal">
@@ -140,6 +140,34 @@ Content-Type: <span data-h="content-type">text/html; charset=utf-8</span>
 Content-Length: <span data-h="content-length">…</span>
 Connection: <span data-h="connection">keep-alive</span></pre>
       <figcaption>What the server sent your browser just now, before the page itself.</figcaption>
+    </figure>
+  </article>
+
+  <article class="project">
+    <div class="reveal">
+      <div class="proj-meta"><time datetime="2026-12-24">24 – 28 Dec 2026</time><span class="status"><i aria-hidden="true"></i>Runs Tetris and Pong</span></div>
+      <h2 class="section-title">A CHIP-8 emulator</h2>
+      <p class="made">C++20, with raylib for the window and the keyboard.</p>
+      <p>CHIP-8 is a tiny imaginary computer from the 1970s: 4 KB of memory, 16 registers, a 64×32 screen in black and white, and a keypad with 16 keys. My program pretends to be one. It reads a game two bytes at a time, works out which of the 34 instructions that is, and does what it says, about 700 times a second.</p>
+      <p>The first thing it ran was the IBM logo, which needs only six of those instructions. Add the rest, two timers and the keypad, and the same loop plays Tetris. Sound is still to come.</p>
+      <ul class="tags" aria-label="Built with">
+        <li>C++20</li><li>raylib</li><li>34 opcodes</li><li>Fetch, decode, execute</li><li>CMake</li>
+      </ul>
+      <div class="keys">
+        <a class="key" href="https://github.com/jagritsinghsheoran-bit/chip-8-emulator"><span class="button_top">Source</span></a>
+        <a class="key" href="https://github.com/jagritsinghsheoran-bit/chip-8-emulator#run-it"><span class="button_top">Run it yourself</span></a>
+      </div>
+    </div>
+    <!-- recordings of the emulator's own window. Without JS the Tetris one just plays;
+         home.js adds the choice of ROM and the stop button -->
+    <figure class="specimen term chip reveal" style="--delay: 120ms" id="chip-demo">
+      <div class="term-head"><span class="pixel-label">chip-8</span><button class="term-replay pixel-label" type="button" hidden>Stop</button></div>
+      <div class="chip-screen"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/chip8/tetris.png"><img src="/chip8/tetris.gif" width="640" height="320" loading="lazy" decoding="async" alt="Tetris running in the emulator: white blocks fall into a narrow well on a black screen."></picture></div>
+      <fieldset class="pick pick-dark" id="chip-pick" hidden>
+        <legend>ROM</legend>
+        <label><input type="radio" name="chip-rom" value="tetris" autocomplete="off" checked><span>Tetris</span></label><label><input type="radio" name="chip-rom" value="pong" autocomplete="off"><span>Pong</span></label><label><input type="radio" name="chip-rom" value="ibm" autocomplete="off"><span>IBM logo</span></label>
+      </fieldset>
+      <figcaption id="chip-note" aria-live="polite">Tetris, recorded in the emulator. The whole game is 494 bytes.</figcaption>
     </figure>
   </article>
 
@@ -181,6 +209,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
         <ul>
         <li class="tool"><span class="px" data-pix="hammer" data-scale="3"></span><div><h4>CMake</h4><p>How my projects build: a debug build with every check on, and a fast release build.</p></div></li>
         <li class="tool"><span class="px" data-pix="gear" data-scale="3"></span><div><h4>GCC, Clang and MSVC</h4><p>The compilers I build with. Each one warns about different mistakes.</p></div></li>
+        <li class="tool"><span class="px" data-pix="gamepad" data-scale="3"></span><div><h4>raylib</h4><p>A window, a screen and the keyboard, for the emulator. CMake downloads it.</p></div></li>
         </ul>
       </div>
       <div class="bench-col reveal" style="--delay: 160ms">
@@ -193,7 +222,7 @@ Connection: <span data-h="connection">keep-alive</span></pre>
       <div class="bench-col reveal" style="--delay: 240ms">
         <h3 class="pixel-label">Run</h3>
         <ul>
-        <li class="tool"><span class="px" data-pix="penguin" data-scale="3"></span><div><h4>Linux</h4><p>Where servers live, and where I learnt the socket API.</p></div></li>
+        <li class="tool"><span class="px" data-pix="penguin" data-scale="3"></span><div><h4>Linux</h4><p>Where my server lives, where I learnt the socket API, and where I’m writing a shell.</p></div></li>
         <li class="tool"><span class="px" data-pix="window" data-scale="3"></span><div><h4>Windows</h4><p>My everyday machine, and what the search engine ships for.</p></div></li>
         <li class="tool"><span class="px" data-pix="branch" data-scale="3"></span><div><h4>Git and GitHub</h4><p>Every project, built up in small commits you can read.</p></div></li>
         </ul>
@@ -216,8 +245,10 @@ Connection: <span data-h="connection">keep-alive</span></pre>
       <dl>
         <dt>Live</dt>
         <dd>My HTTPS server is on the internet, serving this site: a small Linux machine on Azure, a free Let’s Encrypt certificate, and a service that restarts it if it ever stops.</dd>
+        <dt>Done</dt>
+        <dd>My CHIP-8 emulator runs all 34 instructions, and plays Tetris and Pong.</dd>
         <dt>Next</dt>
-        <dd>A second way for the server to handle connections. Today a fixed pool of threads takes them in turn. Next I’ll write one <code>epoll</code> event loop, the way nginx does it, and benchmark the two.</dd>
+        <dd>I’m working on my own Unix shell in Linux: the program that reads what you type at the prompt and runs it. Underneath, that means <code>fork</code>, <code>exec</code>, pipes and signals.</dd>
       </dl>
     </div>
     <div class="reveal" style="--delay: 100ms">
@@ -228,12 +259,13 @@ Connection: <span data-h="connection">keep-alive</span></pre>
 
   <section class="log" id="log" aria-labelledby="log-title">
     <h2 class="section-title reveal" id="log-title">Recent commits</h2>
-    <p class="reveal">The latest changes to both projects, fetched from GitHub when you scroll here.</p>
+    <p class="reveal">The latest changes to all three projects, fetched from GitHub when you scroll here.</p>
     <ol class="commits reveal" id="commits" aria-live="polite" aria-busy="true"></ol>
     <div class="log-all reveal">
       <p>Full histories on GitHub</p>
       <div class="keys">
         <a class="key" href="https://github.com/jagritsinghsheoran-bit/cpp-https-server/commits/main"><span class="button_top">The server <span aria-hidden="true">↗</span></span></a>
+        <a class="key" href="https://github.com/jagritsinghsheoran-bit/chip-8-emulator/commits/main"><span class="button_top">The emulator <span aria-hidden="true">↗</span></span></a>
         <a class="key" href="https://github.com/jagritsinghsheoran-bit/cpp-file-search-engine/commits/main"><span class="button_top">The search engine <span aria-hidden="true">↗</span></span></a>
       </div>
     </div>

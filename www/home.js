@@ -1,9 +1,59 @@
-/* The home page: the search engine replay, copying the email address, likes,
+/* The home page: the emulator's recordings, the search engine replay, copying the email address, likes,
    recent commits and the time in Bengaluru.
    Plain JavaScript, no framework, no build step. */
 (function () {
   "use strict";
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- the emulator's recordings ----------
+     The page itself holds the Tetris GIF, so it plays without JS. This adds the
+     choice of ROM and a button that stops a recording: a GIF can't be paused,
+     so stopping shows a still from it instead. With reduced motion the still
+     comes first and nothing moves until you press Play. */
+  var chip = document.getElementById("chip-demo");
+  if (chip) {
+    var ROMS = {
+      tetris: { gif: "/chip8/tetris.gif", still: "/chip8/tetris.png",
+        alt: "Tetris running in the emulator: white blocks fall into a narrow well on a black screen.",
+        note: "Tetris, recorded in the emulator. The whole game is 494 bytes." },
+      pong: { gif: "/chip8/pong.gif", still: "/chip8/pong.png",
+        alt: "Pong running in the emulator: two paddles, a ball and the score on a black screen.",
+        note: "Pong, recorded in the emulator. This one fits in 246 bytes." },
+      ibm: { gif: null, still: "/chip8/ibm-logo.png",
+        alt: "The IBM logo in striped white letters on a black screen.",
+        note: "The IBM logo: 132 bytes, and the first ROM my emulator ran." }
+    };
+    var chipImg = chip.querySelector("img"), chipBtn = chip.querySelector(".term-replay");
+    var chipPick = document.getElementById("chip-pick"), chipNote = document.getElementById("chip-note");
+    var rom = "tetris", moving = !reduce, asked = 0;
+    var showRom = function () {
+      var r = ROMS[rom], src = moving && r.gif ? r.gif : r.still, id = ++asked;
+      chipBtn.textContent = moving ? "Stop" : "Play";
+      chipBtn.setAttribute("aria-label", (moving ? "Stop" : "Play") + " the recording");
+      chipBtn.style.visibility = r.gif ? "" : "hidden"; /* the logo is a still picture */
+      if (chipNote.textContent !== r.note) chipNote.textContent = r.note;
+      /* the old picture stays up until the new one has arrived, so the screen never blinks */
+      var next = new Image();
+      var swap = function () {
+        if (id !== asked) return;
+        var still = chip.querySelector("source"); /* it would win over the src we set */
+        if (still) still.remove();
+        chipImg.loading = "eager";
+        chipImg.src = src;
+        chipImg.alt = r.alt;
+      };
+      next.onload = next.onerror = swap;
+      next.src = src;
+    };
+    chipBtn.addEventListener("click", function () { moving = !moving; showRom(); });
+    chipPick.addEventListener("change", function (e) { rom = e.target.value; showRom(); });
+    chipBtn.textContent = moving ? "Stop" : "Play";
+    chipBtn.setAttribute("aria-label", (moving ? "Stop" : "Play") + " the recording");
+    chipBtn.hidden = false;
+    chipBtn.classList.add("on");
+    chipPick.hidden = false;
+  }
+
 
   /* ---------- the search engine replay ----------
      The terminal holds the finished output, so it reads fine without JS or
@@ -356,19 +406,20 @@
   var ago = window.site.ago;
 
   /* ---------- recent commits ----------
-     The newest commits from both project repositories, merged by date. Like the
+     The newest commits from all three project repositories, merged by date. Like the
      line above, the visitor's browser asks GitHub directly, only once the section
      is near the screen, and keeps the answer for 30 minutes. If GitHub doesn't
      answer, the placeholder rows give way to a short note and the links below. */
   var commits = document.getElementById("commits");
   if (commits && window.fetch && "IntersectionObserver" in window) {
-    var LOG_KEY = "log-v1", LOG_FRESH = 30 * 60 * 1000, SHOW = 7;
+    var LOG_KEY = "log-v2", LOG_FRESH = 30 * 60 * 1000, SHOW = 8;
     var REPOS = [
       { name: "cpp-https-server", tag: "server", cls: "server" },
+      { name: "chip-8-emulator", tag: "chip-8", cls: "chip" },
       { name: "cpp-file-search-engine", tag: "search", cls: "search" }
     ];
     var waitRows = function () {
-      var widths = ["74%", "58%", "66%", "48%", "70%", "54%", "62%"];
+      var widths = ["74%", "58%", "66%", "48%", "70%", "54%", "62%", "50%"];
       for (var i = 0; i < SHOW; i++) {
         var li = document.createElement("li");
         li.className = "commit wait";
@@ -414,7 +465,7 @@
       commits.hidden = true;
       commits.setAttribute("aria-busy", "false");
       var intro = commits.previousElementSibling;
-      if (intro && intro.tagName === "P") intro.textContent = "The latest changes to my two projects are on GitHub.";
+      if (intro && intro.tagName === "P") intro.textContent = "The latest changes to my three projects are on GitHub.";
     };
     var loadLog = function () {
       var cached = null;
@@ -436,12 +487,12 @@
               };
             });
           })
-          .catch(function () { return null; }); /* one repo failing still shows the other */
+          .catch(function () { return null; }); /* one repo failing still shows the others */
       })).then(function (results) {
         var ok = results.filter(Boolean);
         if (!ok.length) { if (cached) showLog(cached.list); else logFailed(); return; }
         /* newest first, but each project keeps at least two rows, so a busy week
-           on one doesn't push the other off the list */
+           on one doesn't push the others off the list */
         var newest = function (a, b) { return a.date < b.date ? 1 : -1; };
         var list = [], rest = [];
         ok.forEach(function (items) { list = list.concat(items.slice(0, 2)); rest = rest.concat(items.slice(2)); });

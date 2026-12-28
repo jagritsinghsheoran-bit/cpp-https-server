@@ -109,6 +109,21 @@
       "...#..####..#...",
       ".......##......."
     ],
+    gamepad: [
+      "................",
+      ".......#........",
+      ".......##.......",
+      "........#.......",
+      "..############..",
+      ".#oooooooooooo#.",
+      "#ooo#ooooooo+oo#",
+      "#oo###oooo+ooo+#",
+      "#ooo#ooooooo+oo#",
+      "#oooooooooooooo#",
+      "#ooo########ooo#",
+      "#oo#........#oo#",
+      ".##..........##."
+    ],
     branch: [
       "....##..........",
       "...#++#.........",
@@ -357,7 +372,8 @@
     if (location.protocol !== "https:" || !nav) return;
     var r = drawTiming(nav, document.getElementById("visit-head").getAttribute("data-headline") || "This page took % to reach you.", delay);
     if (r) setNote(r.tls, true);
-    setTimeout(sendPacket, delay);
+    /* "Send another request" cuts this trip short if it is pressed early */
+    setTimeout(function () { sendPacket().catch(function () {}); }, delay);
   }
 
 
